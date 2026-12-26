@@ -58,6 +58,8 @@ export default function App() {
   const [transfer, setTransfer] = useState(null)
   const [available, setAvailable] = useState(false)
   const [dinoAvailable, setDinoAvailable] = useState(false)
+  const [sam3Available, setSam3Available] = useState(false)
+  const [sam3Only, setSam3Only] = useState(false)
   const [exampleMode, setExampleMode] = useState('auto')
   const [prefetch, setPrefetch] = useState(false)
   const searchRef = useRef(null)
@@ -221,6 +223,8 @@ export default function App() {
     ])
     setAvailable(!!caps.visual_transfer)
     setDinoAvailable(!!caps.dinov3_transfer)
+    setSam3Available(!!caps.sam3)
+    setSam3Only(!!caps.sam3 && localStorage.getItem(`sam3-only:${p.id}`) === 'true')
     if (['dinov3', 'contrast'].includes(measurement?.mode) && !caps.dinov3_transfer) {
       window.alert('DINOv3를 사용할 수 없습니다. 다른 측정 검색 방식을 선택하세요.')
       return
@@ -488,11 +492,13 @@ export default function App() {
     && ['unlabeled', 'prelabeled'].includes(photo.status)
   useEffect(() => {
     cancelTransfer()
-    if (!clock || !canSearch || !hasExamples) return
+    if (!clock || !canSearch) return
+    // 참고할 예시가 아직 없는 첫 사진도 '예시 끄기'로 검수한 기록에 남긴다.
     if (exampleMode === 'off') {
       clock.recordMode('off')
       return
     }
+    if (!hasExamples) return
     searchNext(exampleMode, clock)
     return () => searchRef.current?.abort()
   }, [clock, exampleMode, canSearch, hasExamples, ontologyRevision, searchNext, cancelTransfer])
@@ -689,6 +695,8 @@ export default function App() {
   }
 
   const approved = images.filter((im) => im.status === 'approved').length
+  const draftOptions = sam3Only ? { engine: 'sam3' }
+    : { profile: trainInfo.active_model && recallMode ? 'recall' : 'balanced' }
   const activeQuality = trainInfo.active_model ? modelQuality(trainInfo.active_model) : null
   const proposals = transferProposals(transfer?.results || [], anns, clock?.negatives).filter(d =>
     !hidden.has(d.class_name) && project.ontology.some(c => c.name === d.class_name))
@@ -759,14 +767,11 @@ export default function App() {
       <div className="layout">
         <aside className="sidebar">
           <NextStep
-            project={project} images={images} trainInfo={trainInfo} job={job}
+            project={project} images={images} trainInfo={trainInfo} job={job} sam3Only={sam3Only}
             onAutolabel={async () => {
               if (!project.ontology.length) return setMsg('클래스를 먼저 정의하세요')
               try {
-                const j = await api.autolabelBatch(project.id, {
-                  masks: false,
-                  profile: trainInfo.active_model && recallMode ? 'recall' : 'balanced',
-                })
+                const j = await api.autolabelBatch(project.id, { masks: false, ...draftOptions })
                 setJob(j)
                 // 대상 0장이면 폴링이 돌지 않아 안내가 사라진다 — 즉시 알린다
                 if (j.status !== 'running') setMsg(j.advice || '실행할 이미지가 없습니다')
@@ -849,10 +854,7 @@ export default function App() {
                 onClick={async () => {
                   if (!project.ontology.length) return setMsg('클래스를 먼저 정의하세요')
                   try {
-                    const j = await api.autolabelBatch(project.id, {
-                      masks: false,
-                      profile: trainInfo.active_model && recallMode ? 'recall' : 'balanced',
-                    })
+                    const j = await api.autolabelBatch(project.id, { masks: false, ...draftOptions })
                     setJob(j)
                     if (j.status !== 'running') setMsg(j.advice || '실행할 이미지가 없습니다')
                   } catch (e) { setMsg(`배치 시작 실패: ${e.message}`) }
@@ -874,6 +876,14 @@ export default function App() {
                 {qaJob?.status === 'running' ? `심판 중 ${qaJob.done}/${qaJob.total}` : 'QA 분석'}
               </button>
             </div>
+            {sam3Available && (
+              <label className="row" title="Grounding DINO 교차 검출과 전용 모델을 쓰지 않습니다. 이 브라우저에서 프로젝트별로 기억합니다.">
+                <input type="checkbox" checked={sam3Only} onChange={(e) => {
+                  localStorage.setItem(`sam3-only:${project.id}`, String(e.target.checked))
+                  setSam3Only(e.target.checked)
+                }} />초안은 SAM 3만 사용
+              </label>
+            )}
             {lastQa?.recommended_thresholds && Object.values(lastQa.recommended_thresholds).some((v) => v.tau != null) && (
               <div className="row">
                 <button className="ok" title="정밀도 95% 기준으로 계산된 클래스별 임계값을 온톨로지에 반영합니다"
@@ -990,7 +1000,7 @@ export default function App() {
               <button className={tool === 'sam' ? 'active' : ''} onClick={() => setTool('sam')} title="클릭으로 마스크 (M)">✦ SAM</button>
               <button className={tool === 'ex' ? 'active' : ''} onClick={() => setTool('ex')} title="예시 박스 → 유사 객체 전부 (E)">≡ 예시</button>
             </div>
-            {trainInfo.active_model && (
+            {trainInfo.active_model && !sam3Only && (
               <button className={recallMode ? 'active' : ''}
                 title="낮은 후보 임계값(0.10)+증강 추론으로 누락을 줄입니다. 후보와 검수량은 늘고 속도는 느려집니다. 자동 승인 기준은 바뀌지 않습니다."
                 onClick={() => setRecallMode((v) => !v)}>
@@ -1005,9 +1015,7 @@ export default function App() {
               // 이미지가 그대로일 때만 반영한다.
               const iid = current.id
               setMsg('오토라벨 중…')
-              const r = await clock.track(() => api.autolabelOne(iid, project.ontology, {
-                profile: trainInfo.active_model && recallMode ? 'recall' : 'balanced',
-              })).catch(e => { setMsg(e.message, true); return null })
+              const r = await clock.track(() => api.autolabelOne(iid, project.ontology, draftOptions)).catch(e => { setMsg(e.message, true); return null })
               if (!r) return
               if (clockRef.current !== clock) {
                 return setMsg('이미지를 이동해 오토라벨 결과를 버렸습니다 — 그 이미지에서 다시 실행하세요', true)
@@ -1173,7 +1181,7 @@ function qaSummary(r) {
 }
 
 // 현재 상태에서 "지금 해야 할 일" 하나만 크게 안내 — 순서를 외우지 않게
-function NextStep({ project, images, trainInfo, job, onAutolabel }) {
+function NextStep({ project, images, trainInfo, job, sam3Only, onAutolabel }) {
   const approved = images.filter((im) => im.status === 'approved').length
   const labeled = images.filter((im) => im.ann_count > 0).length
   const pending = images.filter((im) => im.status === 'prelabeled').length
@@ -1189,7 +1197,7 @@ function NextStep({ project, images, trainInfo, job, onAutolabel }) {
   else if (job?.status === 'running')
     step = { n: 3, title: `오토라벨 중… ${job.done ?? 0}/${job.total}`, desc: '완료되면 리뷰 대기로 넘어갑니다' }
   else if (!labeled)
-    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '검수 전 이미지에 라벨 초안을 만듭니다.', action: { label: '▶ 전체 오토라벨 실행', fn: onAutolabel } }
+    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '검수 전 이미지에 라벨 초안을 만듭니다.', action: { label: `▶ 전체 오토라벨 실행${sam3Only ? ' (SAM 3만)' : ''}`, fn: onAutolabel } }
   else if (pending)
     step = { n: 4, title: `리뷰 ${pending}장 남음`, desc: '맞으면 A(승인), 틀리면 고친 뒤 A. 필요 없으면 X(거부)' }
   else if (training)

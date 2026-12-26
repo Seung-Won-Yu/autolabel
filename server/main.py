@@ -83,6 +83,15 @@ def _autolabel_options(body: dict | None) -> tuple[str, float]:
     return profile, candidate_conf
 
 
+def _draft_engine(body: dict | None) -> str:
+    """초안 엔진 — 'sam3'은 사용자가 SAM 3만 쓰기로 고른 경우다."""
+    engine = (body or {}).get("engine", "auto")
+    if engine == "sam3" and not ml.sam3_available():
+        # 조용히 다른 모델로 바꾸면 'SAM 3만'이라는 선택이 거짓이 된다.
+        raise HTTPException(400, "SAM 3 가중치(models/sam3.pt)가 없습니다")
+    return engine
+
+
 def _scoped_image_ids(conn, pid: int, raw) -> list[int]:
     """클라이언트가 넘긴 이미지 id가 전부 해당 프로젝트 소속인지 확인한다."""
     if not isinstance(raw, list) or not raw or not all(isinstance(i, int) for i in raw):
@@ -641,9 +650,10 @@ def autolabel_one(iid: int, body: dict | None = None):
         foundation.build_profile(conn, img["project_id"], ontology))
     conn.close()
     profile, candidate_conf = _autolabel_options(body)
+    requested = _draft_engine(body)
     image = Image.open(_image_path(iid)).convert("RGB")
     dets, engine = _detect_auto(img["project_id"], image, ontology,
-                                body.get("engine", "auto"), profile, candidate_conf,
+                                requested, profile, candidate_conf,
                                 class_routes=class_routes)
     for d in dets:
         d["meta"] = {**(d.get("meta") or {}), "engine": engine,
@@ -741,8 +751,9 @@ def _box_area_ratio(bbox: list[float], image: Image.Image) -> float:
 
 
 def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
-               profile: str = "balanced", candidate_conf: float = 0.10):
-    found = hit = saved = suppressed = large_boxes = 0
+               profile: str = "balanced", candidate_conf: float = 0.10,
+               engine: str = "auto"):
+    found = hit = saved = suppressed = large_boxes = replaced = 0
     class_counts: dict[str, int] = {}
     agreement_totals = {"consensus": 0, "sam3_only": 0, "gdino_only": 0}
     has_student = train.active_model(pid) is not None
@@ -751,7 +762,9 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
     class_routes = foundation.useful_routes(learned_profile)
     # 전용 모델이 있으면 파운데이션을 안 쓰고, SAM3가 없으면 고를 것이 없다.
     # 둘 다 아닐 때만 seed/재탐색 스케줄이 의미를 갖는다.
-    fixed_engine = ("auto" if has_student else
+    # 사용자가 SAM 3만 고르면 전용 모델과 교차 검출을 모두 건너뛴다.
+    fixed_engine = ("sam3" if engine == "sam3" else
+                    "auto" if has_student else
                     None if ml.sam3_available() else "foundation")
     settled_engine = "routed" if class_routes else "sam3"
     seeded = 0 if fixed_engine else learned_profile["comparison_images"]
@@ -776,6 +789,7 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
             # 남는다. 승인이 끝난 표본부터 다음 배치의 클래스별 경로에 반영된다.
             foundation.replace_audit(conn, pid, iid, dets, used_engine, ontology)
             both_runs += used_engine.startswith("ensemble(")
+            replaced += engine == "sam3" and not used_engine.startswith("sam3")
             raw_agreement = ensemble.agreement_counts(dets)
             for key, value in raw_agreement.items():
                 agreement_totals[key] += value
@@ -829,6 +843,8 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
             len(image_ids), [item["name"] for item in ontology])
         if suppressed:
             verdict["advice"] += f" 사람 라벨과 겹친 중복 {suppressed}개는 저장하지 않았습니다."
+        if replaced:
+            verdict["advice"] += f" SAM 3가 실패한 {replaced}장은 Grounding DINO로 대신 찾았습니다."
         jobs.update("autolabel", pid, status="completed", profile=profile,
                     found=found, saved=saved, hit=hit,
                     foundation_profile=foundation.build_profile(conn, pid, ontology),
@@ -851,6 +867,9 @@ def autolabel_batch(pid: int, body: dict):
         raise HTTPException(404, "프로젝트 없음")
     try:
         profile, candidate_conf = _autolabel_options(body)
+        engine = _draft_engine(body)
+        if engine not in ("auto", "sam3"):
+            raise HTTPException(400, "일괄 초안의 engine은 auto 또는 sam3여야 합니다")
     except Exception:
         conn.close()
         raise
@@ -879,7 +898,7 @@ def autolabel_batch(pid: int, body: dict):
         raise HTTPException(409, "이미 실행 중인 잡 있음")
     threading.Thread(
         target=_run_batch,
-        args=(pid, ids, ontology, body.get("masks", True), profile, candidate_conf),
+        args=(pid, ids, ontology, body.get("masks", True), profile, candidate_conf, engine),
         daemon=True).start()
     return st
 

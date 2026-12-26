@@ -182,6 +182,89 @@ test('이미지 목록이 스크롤 없이 보이고 캔버스가 컨테이너�
   expect(m.fits, '캔버스가 컨테이너 크기와 일치해야 한다').toBe(true)
 })
 
+test('설정과 학습센터를 펼쳐도 사진 목록에서 바로 고를 수 있다', async ({ page }) => {
+  // 설정 칸이 줄어들지 않아 목록이 몇 px로 눌리고 첫 사진도 클릭되지 않았다.
+  const { id, name } = await newProject(page, 'open-setup', ONE_CLASS)
+  for (const file of ['a.png', 'b.png', 'c.png']) await uploadImage(page, id, file)
+
+  await page.goto('/')
+  await page.getByText(name).click()
+  await expect(page.locator('canvas').first()).toBeVisible()
+  await page.locator('.setup-toggle').click()
+  const training = page.locator('details.training-center')
+  if (!await training.evaluate((el) => el.open)) await training.locator('summary').first().click()
+  await expect(training).toHaveAttribute('open', '')
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size)
+    const m = await page.evaluate(() => {
+      const side = document.querySelector('.sidebar')
+      return {
+        list: document.querySelector('.ilist').clientHeight,
+        overflow: side.scrollHeight - side.clientHeight,
+      }
+    })
+    expect(m.list, '사진이 두 줄 이상 보여야 한다').toBeGreaterThanOrEqual(108)
+    expect(m.overflow, '사이드바 밖으로 밀려나지 않아야 한다').toBeLessThanOrEqual(0)
+  }
+  const second = page.locator('.ilist li').nth(1)
+  await second.click()
+  await expect(second).toHaveClass(/active/)
+})
+
+test('예시 끄기는 예시가 없는 첫 사진부터 검색 방식을 기록한다', async ({ page }) => {
+  // 첫 사진은 search_mode가 비어 방식별 비교표에서 한 장이 빠졌다.
+  const { id, name } = await newProject(page, 'off-mode', ONE_CLASS)
+  await uploadImage(page, id, 'a.png')
+  await uploadImage(page, id, 'b.png')
+  await page.addInitScript((pid) => localStorage.setItem(`examples:${pid}`, 'off'), id)
+
+  await page.goto('/')
+  await page.getByText(name).click()
+  for (const [done, file] of [[1, 'a.png'], [2, 'b.png']]) {
+    await expect(page.locator('.ilist li.active')).toContainText(file)
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await page.keyboard.press('a')
+    await expect.poll(async () => {
+      const imgs = await (await page.request.get(`${API}/projects/${id}/images`)).json()
+      return imgs.filter((im) => im.status === 'approved').length
+    }).toBe(done)
+  }
+  const rows = (await (await page.request.get(`${API}/projects/${id}/review-comparison`)).json())
+  expect(rows.map((r) => [r.search_mode, r.photos])).toEqual([['off', 2]])
+})
+
+test('SAM 3만 사용을 켜면 일괄·개별 초안에 모두 적용되고 다시 열어도 유지된다', async ({ page }) => {
+  const { id, name } = await newProject(page, 'sam3-only', ONE_CLASS)
+  await uploadImage(page, id)
+  await page.route('**/api/capabilities', (route) => route.fulfill({ json: { sam3: true } }))
+  const engines = []
+  await page.route('**/api/images/*/autolabel', (route) => {
+    engines.push(route.request().postDataJSON().engine)
+    return route.fulfill({ json: { detections: [], engine: 'sam3(단독)' } })
+  })
+  await page.route('**/api/projects/*/autolabel', (route) => {
+    engines.push(route.request().postDataJSON().engine)
+    return route.fulfill({ json: { status: 'completed', done: 0, total: 0, advice: '없음' } })
+  })
+
+  await page.goto('/')
+  await page.getByText(name).click()
+  await page.locator('.setup-toggle').click()
+  const option = page.getByLabel('초안은 SAM 3만 사용')
+  await expect(option).not.toBeChecked()
+  await page.getByRole('button', { name: '이 이미지 오토라벨' }).click()
+  await expect.poll(() => engines).toEqual([undefined])
+  await option.check()
+  await page.getByRole('button', { name: '이 이미지 오토라벨' }).click()
+  await expect.poll(() => engines).toEqual([undefined, 'sam3'])
+
+  await page.reload()
+  await page.getByText(name).click()
+  await page.getByRole('button', { name: '▶ 전체 오토라벨 실행 (SAM 3만)' }).click()
+  await expect.poll(() => engines).toEqual([undefined, 'sam3', 'sam3'])
+})
+
 test('줌 컨트롤로 확대하고 맞춤으로 되돌린다', async ({ page }) => {
   // 휠만 있으면 한번 어긋난 뷰를 되돌릴 방법이 없었다
   const { id, name } = await newProject(page, 'zoom', ONE_CLASS)

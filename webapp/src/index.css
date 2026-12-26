@@ -76,7 +76,7 @@ kbd {
 .setup-toggle small { color: var(--dim); font-size: 11px; }
 .setup-body {
   display: flex; flex-direction: column; gap: 8px;
-  overflow-y: auto; max-height: 45vh; flex-shrink: 0;
+  overflow-y: auto; max-height: 45vh; min-height: 80px;
   padding-right: 4px;
 }
 .main { flex: 1; display: flex; flex-direction: column; padding: 8px; min-width: 0; }
@@ -151,9 +151,10 @@ kbd {
 
 .imagelist .filters button { padding: 2px 8px; font-size: 12px; }
 /* 목록이 사이드바의 남은 높이를 전부 가져간다. 필터는 위에 고정되고
-   썸네일만 스크롤한다 */
+   썸네일만 스크롤한다. 위의 설정·학습 칸이 펼쳐지면 그쪽이 줄어들고
+   목록은 최소 높이를 지킨다 — 몇 px로 눌리면 사진을 고를 수 없다. */
 .imagelist {
-  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px;
+  flex: 1 0 240px; min-height: 0; display: flex; flex-direction: column; gap: 4px;
 }
 .imagelist .filters, .imagelist .hint { flex-shrink: 0; }
 /* .ilist는 스크롤러, .ilist-inner가 전체 높이를 만들고 행은 절대 위치로 얹힌다 */
@@ -280,7 +281,7 @@ details summary { cursor: pointer; color: var(--dim); font-size: 13px; font-weig
 
 /* 학습센터 — 긴 작업도 현재 위치와 다음 결정을 한 화면에서 읽는다. */
 .training-center { padding: 0; flex-shrink: 0; overflow: hidden; }
-.training-center[open] { max-height: 52vh; overflow-y: auto; }
+.training-center[open] { max-height: 52vh; overflow-y: auto; flex-shrink: 1; min-height: 80px; }
 .training-center.running { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(76, 139, 245, 0.12); }
 .training-center.bad { border-color: var(--bad); }
 .training-center.ok { border-color: rgba(46, 204, 113, 0.55); }

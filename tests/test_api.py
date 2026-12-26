@@ -760,7 +760,8 @@ def test_batch_autolabel_default_skips_reviewed_images(client, make_image, tmp_p
 
     seen = {}
 
-    def fake_run(pid_, image_ids, ontology, masks, profile="balanced", candidate_conf=0.10):
+    def fake_run(pid_, image_ids, ontology, masks, profile="balanced", candidate_conf=0.10,
+                 engine="auto"):
         seen["ids"] = image_ids
         seen["profile"] = profile
         from server import jobs as _jobs_mod
@@ -881,6 +882,8 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
         return [{"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.9}], used
 
     monkeypatch.setattr(main, "_detect_auto", fake_detect)
+    # 라우팅만 검사한다. 가중치를 받지 않은 새 환경에서도 결과가 같아야 한다.
+    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
     batch = [iid] * (ensemble.EXPLORE_EVERY + 2)
     main._run_batch(pid, batch, ontology, False)
 
@@ -893,6 +896,53 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
     assert plan["mode"] == "routed"
     assert plan["both_engine_images"] == 2
     assert plan["seeded_before"] == ensemble.SEED_IMAGES
+
+
+def test_sam3_only_batch_skips_other_engines_and_reports_fallback(
+        client, make_image, tmp_path, monkeypatch):
+    """'초안은 SAM 3만 사용'은 교차 검출도 전용 모델도 돌리지 않는다."""
+    from server import main
+
+    ontology = [{"name": "sig", "prompt": "signature"}]
+    pid = _project(client, "sam3-only", ontology)
+    ids = []
+    for name in ("a.jpg", "b.jpg"):
+        with open(make_image(tmp_path / "sam3-only", name), "rb") as f:
+            ids += client.post(f"/api/projects/{pid}/images",
+                               files=[("files", (name, f, "image/jpeg"))]).json()["saved"]
+
+    seen = []
+
+    def fake_detect(_pid, _image, _onto, engine="auto", *_a, **_kw):
+        seen.append(engine)
+        used = "sam3(단독)" if len(seen) == 1 else "foundation(sam3 실패 보충)"
+        return [{"class_name": "sig", "bbox": [10, 10, 20, 20], "confidence": 0.9}], used
+
+    monkeypatch.setattr(main, "_detect_auto", fake_detect)
+    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(main.train, "active_model", lambda _pid: {"id": 1, "map50": 0.9})
+    main._run_batch(pid, ids, ontology, False, engine="sam3")
+
+    assert seen == ["sam3", "sam3"]
+    job = client.get(f"/api/projects/{pid}/autolabel/status").json()
+    assert job["engine_plan"]["mode"] == "sam3"
+    assert job["engine_plan"]["both_engine_images"] == 0
+    assert "1장은 Grounding DINO로 대신" in job["advice"]
+
+
+def test_sam3_only_is_rejected_without_weights(client, make_image, tmp_path, monkeypatch):
+    from server import main
+
+    pid = _project(client, "sam3-missing", [{"name": "sig", "prompt": "signature"}])
+    with open(make_image(tmp_path / "sam3-missing", "a.jpg"), "rb") as f:
+        iid = client.post(f"/api/projects/{pid}/images",
+                          files=[("files", ("a.jpg", f, "image/jpeg"))]).json()["saved"][0]
+    monkeypatch.setattr(main.ml, "sam3_available", lambda: False)
+    for url in (f"/api/projects/{pid}/autolabel", f"/api/images/{iid}/autolabel"):
+        r = client.post(url, json={"engine": "sam3"})
+        assert r.status_code == 400 and "SAM 3" in r.json()["detail"]
+    r = client.post(f"/api/projects/{pid}/autolabel", json={"engine": "typo"})
+    assert r.status_code == 400
 
 
 def test_export_skips_labels_of_removed_classes(client, make_image, tmp_path):
