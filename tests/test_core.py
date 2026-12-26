@@ -280,7 +280,8 @@ def test_cold_start_keeps_gdino_when_sam3_fails(monkeypatch):
         1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}])
 
     assert engine == "foundation(sam3 실패)"
-    assert agreement_counts(dets)["gdino_only"] == 1
+    assert dets[0]["meta"]["foundation_engine"] == "gdino"
+    assert agreement_counts(dets)["gdino_only"] == 0  # 장애는 모델 간 불일치가 아니다.
 
 
 def test_settled_sam3_route_skips_gdino(monkeypatch):
@@ -355,6 +356,67 @@ def test_reviewed_foundation_profile_selects_lower_work_engine(client):
     assert cls["selection"] == "sam3"
     assert cls["sam3"]["review_cost"] == 0
     assert cls["gdino"]["review_cost"] == 12  # FP 3 + 누락 3*3
+
+
+def test_only_current_full_comparisons_can_choose_a_route(client):
+    from server import foundation
+    from server.db import get_db
+
+    onto = [{"name": "dog", "prompt": "dog"}, {"name": "dog.tail"}, {"name": "ball"}]
+    pid = client.post("/api/projects", json={"name": "compare", "ontology": onto}).json()["id"]
+    conn = get_db()
+    dog = {"class_name": "dog", "bbox": [1, 2, 30, 40], "confidence": 0.91}
+    for i, (engine, status) in enumerate([
+        ("ensemble(sam3+gdino)+tiled", "approved"),
+        ("routed(sam3+gdino)", "approved"),
+        ("ensemble(sam3+gdino)", "prelabeled"),
+        ("foundation(sam3 실패)", "approved"),
+        ("ensemble(sam3+gdino)", "approved"),
+    ]):
+        iid = conn.execute(
+            "INSERT INTO images(project_id,file_name,width,height,status) VALUES(?,?,?,?,?)",
+            (pid, f"{i}.jpg", 100, 100, status)).lastrowid
+        conn.execute("INSERT INTO annotations(image_id,class_name,bbox) VALUES(?,?,?)",
+                     (iid, "dog", "[1,2,30,40]"))
+        foundation.replace_audit(conn, pid, iid, fuse_foundation_detections([dog], []), engine)
+    # 구버전의 기록은 삭제하지 않고 비교에서 제외한다.
+    conn.execute("UPDATE foundation_audits SET comparison_key=NULL WHERE image_id=?", (iid,))
+    conn.commit()
+    profile = foundation.build_profile(conn, pid, onto)
+    assert (profile["comparison_images"], profile["reviewed_images"]) == (2, 1)
+    assert [c["name"] for c in profile["classes"]] == ["dog", "ball"]
+    assert profile["totals"]["sam3"]["tp"] == 1
+    assert profile["totals"]["gdino"]["fn"] == 1
+    assert profile["totals"]["gdino"]["review_cost"] == 3
+    assert foundation.audited_both(conn, pid, [{**onto[0], "color": "blue"}, *onto[1:]]) == 2
+    for change in [{"prompt": "puppy"}, {"threshold": 0.2}]:
+        updated = [{**onto[0], **change}, *onto[1:]]
+        assert foundation.build_profile(conn, pid, updated)["reviewed_images"] == 0
+        assert foundation.audited_both(conn, pid, updated) == 0
+    conn.close()
+
+
+def test_routed_only_counts_disagreements_on_shared_classes(monkeypatch):
+    from PIL import Image
+    from server import foundation
+
+    def predict(_image, ontology):
+        return [{"class_name": c["name"], "bbox": [0, 0, 10, 10], "confidence": .8}
+                for c in ontology]
+
+    monkeypatch.setattr(foundation.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(foundation.ml, "detect_sam3", predict)
+    monkeypatch.setattr(foundation.ml, "detect", predict)
+    image = Image.new("RGB", (100, 100))
+    onto = [{"name": "a"}, {"name": "b"}, {"name": "c"}]
+    result, engine = foundation.detect(image, onto, class_routes={"a": "sam3", "b": "gdino"})
+    assert engine == "routed(sam3+gdino)"
+    assert agreement_counts(result) == {"consensus": 1, "gdino_only": 0, "sam3_only": 0}
+    assert len(foundation.raw_candidates(result)) == 4
+    monkeypatch.setattr(foundation.ml, "detect_sam3",
+                        lambda *_: (_ for _ in ()).throw(RuntimeError("failed")))
+    result, engine = foundation.detect(image, onto[:1], class_routes={"a": "sam3"})
+    assert len(result) == 1 and engine == "foundation"
 
 
 def test_class_routes_limit_prompts_to_selected_engine(monkeypatch):

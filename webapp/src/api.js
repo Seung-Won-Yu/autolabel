@@ -39,17 +39,27 @@ export const api = {
   // 목록 썸네일은 원본을 받아 줄이면 안 된다 (143장 = 9.3MB)
   thumbUrl: (iid, size = 96) => `/api/images/${iid}/thumb?size=${size}`,
   getAnnotations: (iid) => fetch(`/api/images/${iid}/annotations`).then(j),
-  saveAnnotations: (iid, annotations) =>
+  getReview: (iid) => fetch(`/api/images/${iid}/review`).then(j),
+  reviewSummary: (pid) => fetch(`/api/projects/${pid}/review-summary`).then(j),
+  reviewComparison: (pid) => fetch(`/api/projects/${pid}/review-comparison`).then(j),
+  setAutoTrain: (pid, enabled) => fetch(`/api/projects/${pid}/auto-train`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+  }).then(j),
+  transfer: (iid, mode, signal, prefetch = false, recheck = false) =>
+    fetch(`/api/images/${iid}/transfer?mode=${mode}${prefetch ? '&prefetch=true' : ''}${recheck ? '&recheck=true' : ''}`, { signal }).then(j),
+  prepare: (pid, iid, engine, signal) => fetch(`/api/projects/${pid}/images/${iid}/prepare?engine=${engine}`,
+    { method: 'POST', signal, priority: 'low' }).then(j),
+  saveAnnotations: (iid, annotations, review) =>
     fetch(`/api/images/${iid}/annotations`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ annotations }),
+      body: JSON.stringify({ annotations, review }),
     }).then(j),
-  setImageStatus: (iid, status) =>
+  setImageStatus: (iid, status, review) =>
     fetch(`/api/images/${iid}/status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, review }),
     }).then(j),
   embed: (iid) => fetch(`/api/images/${iid}/embed`).then(j),
   autolabelOne: (iid, ontology, opts = {}) =>

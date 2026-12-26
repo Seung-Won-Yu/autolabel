@@ -1,0 +1,52 @@
+{
+  "model": "pcb_defect_yolo11n_map50_0.738.pt",
+  "split": "test",
+  "device": "cpu",
+  "images": 500,
+  "ground_truth": 3140,
+  "classes": {
+    "0": "open",
+    "1": "short",
+    "2": "mousebite",
+    "3": "spur",
+    "4": "copper",
+    "5": "pinhole"
+  },
+  "full_pr": {
+    "conf": 0.001,
+    "detections": 149521,
+    "matched": 2788,
+    "extra": 146733,
+    "missing": 352,
+    "precision": 0.0186,
+    "recall": 0.8879,
+    "map50": 0.4047,
+    "map50_95": 0.2386
+  },
+  "operating_point": {
+    "conf": 0.3,
+    "detections": 1501,
+    "matched": 944,
+    "extra": 557,
+    "missing": 2196,
+    "precision": 0.6289,
+    "recall": 0.3006,
+    "map50": 0.2598,
+    "map50_95": 0.1618
+  },
+  "recall_profile": {
+    "conf": 0.1,
+    "detections": 4539,
+    "matched": 1608,
+    "extra": 2931,
+    "missing": 1532,
+    "precision": 0.3543,
+    "recall": 0.5121,
+    "map50": 0.3554,
+    "map50_95": 0.2152
+  },
+  "seconds": {
+    "balanced": 9.67,
+    "recall": 20.92
+  }
+}

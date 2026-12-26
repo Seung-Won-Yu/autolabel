@@ -1,13 +1,13 @@
 // 어노테이션 캔버스: bbox 그리기/이동/리사이즈 + SAM 클릭 마스크 + 줌/팬.
 // 좌표는 항상 "이미지 픽셀" 기준으로 저장 — 뷰 변환은 Stage scale/position만 담당.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Stage, Layer, Image as KImage, Rect, Text, Group, Circle } from 'react-konva'
+import { Stage, Layer, Image as KImage, Rect, Text, Label, Tag, Group, Circle } from 'react-konva'
 import useImage from 'use-image'
 import { classColor } from './api'
 import { decodeMask, maskToBbox, maskToRLE, rleToMask, maskToCanvas } from './sam'
 
 export default function Canvas({
-  imageUrl, imageId, tool, anns, setAnns, ontology, activeClass,
+  imageUrl, imageId, tool, anns, setAnns, ontology, activeClass, clock,
   selectedId, setSelectedId, hoverId = null, onMsg = () => {}, onExemplar = null,
   suggestions = [], onAcceptSuggestion = null,
   hidden = new Set(),
@@ -16,7 +16,13 @@ export default function Canvas({
   // 숨긴 클래스는 그리지 않는다. 번호는 어노테이션 패널의 표시 목록과 같은
   // 기준으로 매겨야 패널 3번과 캔버스 3번이 같은 박스를 가리킨다.
   const shownAnns = anns.filter((a) => !hidden.has(a.class_name))
-  const [img] = useImage(imageUrl, 'anonymous')
+  const [img, imageStatus] = useImage(imageUrl, 'anonymous')
+  useEffect(() => {
+    if (imageStatus === 'failed') clock?.visit?.close('failed')
+    if (!img || img.src !== new URL(imageUrl, document.baseURI).href) return
+    clock?.start(document.visibilityState === 'visible' && document.hasFocus())
+    clock?.visit?.ready()
+  }, [img, imageStatus, imageUrl, clock])
   const stageRef = useRef()
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 })
   const [draft, setDraft] = useState(null) // 그리는 중인 박스
@@ -114,7 +120,7 @@ export default function Canvas({
     const seq = ++samSeq.current
     setSam({ points, mask: null, busy: true })
     try {
-      const r = await decodeMask(imageId, points)
+      const r = await clock.track(() => decodeMask(imageId, points))
       // 뒤이은 클릭이 새 디코드를 시작했으면 이 응답은 낡았다 — 새 세션을
       // 덮어쓰지 않는다 (역전 도착 시 엉뚱한 위치의 마스크가 화면에 뜬다)
       if (!r || seq !== samSeq.current) return
@@ -163,10 +169,12 @@ export default function Canvas({
   })
 
   // ---------- 박스 모드 ----------
+  const drewBox = useRef(false)
   const onMouseDown = (e) => {
+    drewBox.current = false
     if (e.evt.altKey || e.evt.button === 1) return
     if (tool === 'sam') return // SAM은 click 핸들러에서
-    if (tool !== 'ex' && e.target !== e.target.getStage() && e.target.name() !== 'bg') return
+    if (tool !== 'ex' && e.target !== e.target.getStage() && !['bg', 'proposal'].includes(e.target.name())) return
     const p = toImageCoords(stageRef.current.getPointerPosition())
     setDraft({ x: p.x, y: p.y, w: 0, h: 0 })
     setSelectedId(null)
@@ -174,6 +182,7 @@ export default function Canvas({
   const onMouseMove = () => {
     if (!draft) return
     const p = toImageCoords(stageRef.current.getPointerPosition())
+    if (tool === 'box' && Math.abs(p.x - draft.x) >= 4 && Math.abs(p.y - draft.y) >= 4) clock?.visit?.edit()
     setDraft({ ...draft, w: p.x - draft.x, h: p.y - draft.y })
   }
   const onMouseUp = () => {
@@ -181,6 +190,8 @@ export default function Canvas({
     const { x, y, w, h } = draft
     setDraft(null)
     if (Math.abs(w) < 4 || Math.abs(h) < 4) return
+    // Konva can emit click after mouseup if a drag ends on the same suggestion.
+    drewBox.current = true
     const bbox = [Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h)].map(r1)
     if (tool === 'ex') {
       // 예시 모드: 박스는 어노테이션이 아니라 "이런 거 다 찾아줘" 쿼리
@@ -240,7 +251,8 @@ export default function Canvas({
             // 하나가 강조되면 나머지는 흐리게 — 밀집 장면에서 구분
             dimmed={(hoverId || selectedId) && hoverId !== a._key && selectedId !== a._key}
             // 라벨 텍스트: 붐비면(9개+) 강조된 것만 표시
-            showLabel={shownAnns.length < 9 || hoverId === a._key || selectedId === a._key}
+            showLabel={!suggestions.some(s => s.replaceKey === a._key)
+              && (shownAnns.length < 9 || hoverId === a._key || selectedId === a._key)}
             onSelect={() => setSelectedId(a._key)}
             onChange={(bbox) => updateBox(a._key, bbox)}
             scale={view.scale}
@@ -251,7 +263,7 @@ export default function Canvas({
           <Rect
             x={Math.min(draft.x, draft.x + draft.w)} y={Math.min(draft.y, draft.y + draft.h)}
             width={Math.abs(draft.w)} height={Math.abs(draft.h)}
-            stroke="#fff" strokeWidth={1.5 / view.scale} dash={[6 / view.scale, 4 / view.scale]}
+            listening={false} stroke="#fff" strokeWidth={1.5 / view.scale} dash={[6 / view.scale, 4 / view.scale]}
           />
         )}
         {/* 누락 의심 제안 — 점선 박스, 클릭하면 라벨로 승격 */}
@@ -261,19 +273,23 @@ export default function Canvas({
           return (
             <Group key={`sug-${i}`}>
               <Rect
-                x={sx} y={sy} width={sw2} height={sh2}
+                name="proposal" x={sx} y={sy} width={sw2} height={sh2}
                 stroke={c} strokeWidth={2.5 / view.scale}
                 dash={[8 / view.scale, 5 / view.scale]}
                 fill={c + '18'}
-                onClick={() => onAcceptSuggestion?.(s, i)}
+                onClick={() => { if (!drewBox.current) onAcceptSuggestion?.(s, i) }}
+                onTap={() => onAcceptSuggestion?.(s, i)}
                 onMouseEnter={(e) => (e.target.getStage().container().style.cursor = 'copy')}
                 onMouseLeave={(e) => (e.target.getStage().container().style.cursor = 'crosshair')}
               />
-              <Text
-                x={sx} y={sy - 17 / view.scale}
-                text={`+ ${s.class_name} ${s.confidence?.toFixed(2) ?? ''} (클릭하여 추가)`}
-                fill={c} fontSize={12 / view.scale} fontStyle="bold" listening={false}
-              />
+              <Label x={sx} y={Math.max(0, sy - 22 / view.scale)} listening={false}>
+                <Tag fill="#121417" stroke={c} strokeWidth={1 / view.scale} cornerRadius={3 / view.scale} />
+                <Text
+                  text={s.replaceKey ? `#${i + 1} ${s.fromClass} → ${s.class_name}`
+                    : `+${i + 1} ${s.class_name} ${s.confidence?.toFixed(2) ?? ''}`}
+                  fill="#fff" fontSize={12 / view.scale} padding={4 / view.scale} fontStyle="bold"
+                />
+              </Label>
             </Group>
           )
         })}
@@ -326,10 +342,10 @@ function BoxAnn({
         onMouseLeave={(e) => (e.target.getStage().container().style.cursor = 'crosshair')}
       />
       {showLabel && (
-        <Text
-          x={x} y={y - 16 / scale} text={label} fill={color}
-          fontSize={13 / scale} fontStyle="bold" listening={false}
-        />
+        <Label x={x} y={y >= 22 / scale ? y - 22 / scale : y} listening={false}>
+          <Tag fill="#121417" stroke={color} strokeWidth={1 / scale} cornerRadius={3 / scale} />
+          <Text text={label} fill="#fff" padding={4 / scale} fontSize={13 / scale} fontStyle="bold" />
+        </Label>
       )}
       {selected && (
         <Rect

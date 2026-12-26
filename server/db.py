@@ -50,6 +50,22 @@ CREATE TABLE IF NOT EXISTS annotations (
 CREATE INDEX IF NOT EXISTS idx_images_project ON images(project_id, status);
 CREATE INDEX IF NOT EXISTS idx_ann_image ON annotations(image_id);
 
+-- 사진당 한 건. 중간 저장과 취소/재승인을 누적 이벤트로 더하지 않는다.
+CREATE TABLE IF NOT EXISTS image_reviews (
+    image_id INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+    initial TEXT NOT NULL,
+    final TEXT NOT NULL,
+    active_ms INTEGER NOT NULL,
+    wait_ms INTEGER NOT NULL,
+    added INTEGER NOT NULL,
+    removed INTEGER NOT NULL,
+    relabeled INTEGER NOT NULL,
+    resized INTEGER NOT NULL,
+    accepted INTEGER NOT NULL,
+    exemplar_key TEXT,
+    completed_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS models (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id),
@@ -124,6 +140,15 @@ def init_db():
         "ALTER TABLE projects ADD COLUMN rubric TEXT NOT NULL DEFAULT ''",
         # 같은 영상·연속 촬영 묶음이 train/val/test에 갈라지는 평가 누출 방지
         "ALTER TABLE images ADD COLUMN group_key TEXT",
+        "ALTER TABLE images ADD COLUMN review_source TEXT",
+        "ALTER TABLE annotations ADD COLUMN review_key TEXT",
+        "ALTER TABLE projects ADD COLUMN auto_train INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE image_reviews ADD COLUMN search_mode TEXT",
+        "ALTER TABLE image_reviews ADD COLUMN manual_boxes INTEGER",
+        "ALTER TABLE image_reviews ADD COLUMN feedback TEXT",
+        "ALTER TABLE image_reviews ADD COLUMN negatives TEXT",
+        # 전체 교차 검출의 입력 조건. 구버전은 종류별 실행 내역을 알 수 없어 NULL로 남긴다.
+        "ALTER TABLE foundation_audits ADD COLUMN comparison_key TEXT",
     ):
         try:
             conn.execute(stmt)

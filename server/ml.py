@@ -9,13 +9,40 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import numpy as np
 import torch
 from PIL import Image
 
+_loads = ContextVar("example_model_loads", default=None)
+
+
+@contextmanager
+def measure_loads():
+    """Keep cold starts local to one transfer, even for concurrent projects."""
+    loads = {}
+    token = _loads.set(loads)
+    try:
+        yield loads
+    finally:
+        _loads.reset(token)
+
+
+@contextmanager
+def model_load(name):
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        loads = _loads.get()
+        if loads is not None:
+            loads[name] = round(loads.get(name, 0) + (time.perf_counter() - start) * 1000, 2)
+
 DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
 SAM_CKPT = "models/sam_vit_l_0b3195.pth"
+YOLOE_CKPT = "models/yoloe-26n-seg.pt"
 DINO_MODEL = "IDEA-Research/grounding-dino-base"
 from server.tiling import drop_frame_filling  # noqa: E402
 
@@ -28,6 +55,7 @@ _lock = threading.Lock()
 _infer_lock = threading.Lock()
 _sam_predictor = None
 _dino = None
+_transfer_model = None
 try:
     EMBED_CACHE_MAX = max(0, int(os.environ.get("AUTOLABEL_EMBED_CACHE_SIZE", "8")))
 except ValueError:
@@ -45,6 +73,51 @@ class ModelsDisabled(RuntimeError):
 # 계산하려 들어, 메인 서버와 테스트 서버가 동시에 SAM ViT-L(1.2GB)을 MPS에
 # 올리다 프로세스가 통째로 죽었다 (macOS 크래시 리포트까지 떴다).
 NO_MODELS = os.environ.get("AUTOLABEL_NO_MODELS") == "1"
+
+
+def transfer_available():
+    return not NO_MODELS and os.path.isfile(YOLOE_CKPT)
+
+
+@torch.inference_mode()
+def transfer_boxes(reference: Image.Image, target: Image.Image, example: dict) -> list[dict]:
+    """한 장에서 승인한 시각 프롬프트 → 다른 장의 후보. 원본 좌표를 복사하지 않는다."""
+    global _transfer_model
+    if not transfer_available():
+        raise ModelsDisabled("models/yoloe-26n-seg.pt 설치와 모델 사용 설정을 확인하세요")
+    x, y, w, h = example["bbox"]
+    left, top = max(0, x), max(0, y)
+    right, bottom = min(reference.width, x + w), min(reference.height, y + h)
+    if right - left < 2 or bottom - top < 2:
+        return []
+    from ultralytics import YOLOE
+    from ultralytics.models.yolo.yoloe import YOLOEVPSegPredictor
+
+    prompts = {"bboxes": np.array([[left, top, right, bottom]], dtype=np.float32),
+               "cls": np.array([0])}
+    # predict가 모델 내부의 클래스와 predictor를 교체하므로 요청 단위로 직렬화한다.
+    with _infer_lock:
+        if _transfer_model is None:
+            with model_load("yoloe"):
+                _transfer_model = YOLOE(YOLOE_CKPT)
+        result = _transfer_model.predict(
+            target, refer_image=reference, visual_prompts=prompts,
+            predictor=YOLOEVPSegPredictor, conf=0.10, max_det=12,
+            device="cpu", verbose=False, save=False)[0]
+        boxes = result.boxes.data.cpu().tolist()
+    candidates = []
+    for x1, y1, x2, y2, score, cls in boxes:
+        if cls != 0 or x2 <= x1 or y2 <= y1:
+            continue
+        candidates.append({
+            "class_name": example["class_name"], "bbox": [x1, y1, x2-x1, y2-y1],
+            "confidence": round(score, 4),
+            "meta": {"engine": "yoloe", "reference_id": example["image_id"],
+                     "proposed_bbox": [x1, y1, x2-x1, y2-y1],
+                     "proposed_class": example["class_name"],
+                     "reference_bbox": example["bbox"], "checkpoint": YOLOE_CKPT},
+        })
+    return drop_frame_filling(candidates, target.width, target.height)
 
 
 def get_sam():

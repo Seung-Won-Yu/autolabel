@@ -3,8 +3,10 @@ torchvision
 transformers
 segment-anything
 ultralytics>=8.4.115  # SAM3SemanticModel.mask_threshold 는 8.4.115부터
-# SAM 3 (models/sam3.pt 존재 시)에만 필요한 두 줄 — 없으면 GDINO+SAM 경로만 사용
-timm
+# DINOv3 예시 검색에 필요. timm은 SAM 3 경로에서도 사용
+timm>=1.0.28
+safetensors
+# SAM 3 (models/sam3.pt 존재 시)
 clip @ git+https://github.com/ultralytics/CLIP.git
 fastapi
 uvicorn[standard]

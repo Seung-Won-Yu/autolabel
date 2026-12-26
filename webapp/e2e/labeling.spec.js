@@ -246,6 +246,34 @@ test('클래스 칩으로 캔버스에서 숨기고 다시 표시한다', async 
   await expect(page.locator('.annrow')).toHaveCount(3)
 })
 
+test('검수 목록에서 한글 클래스명과 단독 후보 근거를 함께 읽고 삭제한다', async ({ page }) => {
+  const { id, name } = await newProject(page, 'review-evidence', [
+    { name: '강아지', prompt: 'dog', threshold: 0.35 },
+  ])
+  const iid = await uploadImage(page, id)
+  await page.request.put(`${API}/images/${iid}/annotations`, {
+    data: { annotations: [
+      { class_name: '강아지', bbox: [5, 5, 20, 30], source: 'model', confidence: 0.87,
+        meta: { ensemble: { agreement: 'gdino_only' } } },
+      { class_name: '강아지', bbox: [5, 5, 50, 40], source: 'model', confidence: 0.90,
+        meta: { ensemble: { agreement: 'consensus' } } },
+    ] },
+  })
+  await page.goto('/')
+  await page.getByText(name).click()
+  const field = page.getByRole('combobox', { name: '1번 박스 종류' })
+  await expect(field).toHaveValue('강아지')
+  await expect(page.getByText('DINO 단독')).toBeVisible()
+  for (const width of [1440, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => field.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(68)
+    expect(await page.locator('.annpanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  }
+  await page.getByRole('button', {name: '1번 강아지 박스 삭제'}).press('Enter')
+  await expect(page.locator('.annrow')).toHaveCount(1)
+  await expect(page.locator('.annrow')).toContainText('두 모델 일치')
+})
+
 test('Shift/⌘ 다중 선택으로 일괄 승인한다', async ({ page }) => {
   // 리뷰를 한 장씩만 처리하면 수백 장에서 손이 남지 않는다.
   // 백엔드 bulk-status는 있었는데 프론트에서 쓰지 않고 있었다.

@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Canvas from './Canvas'
+import FoundationProfile from './FoundationProfile'
+import ReviewBar from './ReviewBar'
+import { createTiming, lastTiming, rememberTiming } from './timing'
+import { TimingBar, TimingSetup } from './ReviewTiming'
+import { featureEngine, nextPhoto, scheduleNext } from './lookahead'
+import { applyProposal, changes, createReview, isExample, mapAnnotations, searchModes, snapshot, transferProposals } from './review'
 import { api, classColor } from './api'
 import { ensembleReviewSummary, mergeAutolabelDrafts } from './autolabel'
 import { modelImprovementPlan, modelQuality, rankedClassMetrics, readinessLabel } from './modelQuality'
@@ -18,11 +24,73 @@ export default function App() {
   const [tool, setTool] = useState('box')
   const [trainInfo, setTrainInfo] = useState({ job: { status: 'idle' }, active_model: null })
   const [modelRevision, setModelRevision] = useState(0)
+  const [ontologyRevision, setOntologyRevision] = useState(0)
+  // 비교 표본은 서버에 저장된 검색 조건에 의존한다. 타이핑 중에는 재조회하지 않는다.
+  const saveOntology = useCallback(async (pid, ontology) => {
+    await api.saveOntology(pid, ontology)
+    setOntologyRevision(n => n + 1)
+  }, [])
   const [showHelp, setShowHelp] = useState(false)
   const [filter, setFilter] = useState('all')
   const [sortMode, setSortMode] = useState('none')
   const [lastQa, setLastQa] = useState(null)
   const [suggest, setSuggest] = useState([]) // 현재 이미지의 누락 라벨 제안
+  const [clock, setClock] = useState(null)
+  const clockRef = useRef(null)
+  const [measurement, setMeasurement] = useState(null)
+  const [run, setRun] = useState(null)
+  const [report, setReport] = useState(lastTiming)
+  const [measurementDone, setMeasurementDone] = useState(false)
+  const finishTiming = useCallback(reason => {
+    const result = rememberTiming(run, reason)
+    if (result) {
+      setReport(result)
+      setMeasurementDone(true)
+    }
+    setRun(null)
+  }, [run])
+  useEffect(() => {
+    if (!run) return
+    const leave = () => finishTiming('page_left')
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [run, finishTiming])
+  const [transfer, setTransfer] = useState(null)
+  const [available, setAvailable] = useState(false)
+  const [dinoAvailable, setDinoAvailable] = useState(false)
+  const [exampleMode, setExampleMode] = useState('auto')
+  const [prefetch, setPrefetch] = useState(false)
+  const searchRef = useRef(null)
+  const saving = useRef(null)
+  const elapsedByImage = useRef(new Map())
+  const cancelTransfer = useCallback(() => {
+    searchRef.current?.abort()
+    searchRef.current = null
+    setTransfer(null)
+  }, [])
+  const initReview = useCallback((im, mapped, saved, visit) => {
+    cancelTransfer()
+    const previous = clockRef.current
+    if (previous && !previous.complete && previous.id !== im.id) {
+      const { active_ms, wait_ms, search_mode } = previous.read()
+      elapsedByImage.current.set(previous.id, { active_ms, wait_ms, search_mode })
+    }
+    const elapsed = elapsedByImage.current.get(im.id)
+    elapsedByImage.current.delete(im.id)
+    const session = createReview(im.id, mapped, saved?.completed_at ? saved : { ...saved, ...elapsed })
+    session.visit = visit
+    visit?.enter()
+    clockRef.current = session
+    setClock(session)
+    setSuggest([])
+    setSelectedId(null)
+    annsRef.current = mapped
+    setAnns(mapped)
+    currentRef.current = im
+    setCurrent(im)
+    dirty.current = false
+    return session
+  }, [cancelTransfer])
   const [sampling, setSampling] = useState(null) // 진행 중인 통계 검수 계획
   // 전용 모델 후보를 낮은 임계값+TTA로 더 많이 뽑는다. 자동 승인 기준과는
   // 분리된 검수용 초안 모드라 기본은 빠른 balanced를 유지한다.
@@ -46,6 +114,7 @@ export default function App() {
   const currentRef = useRef(null)
   const annsRef = useRef([])
   const openSeq = useRef(0) // 이미지 열기 순번 — 낡은 fetch가 새 화면을 덮지 않게
+  const navigatingTo = useRef(null)
   const visibleRef = useRef([])
   const imagesRef = useRef([])
   const queue = useRef(Promise.resolve())
@@ -92,11 +161,9 @@ export default function App() {
       // 이미지(ref)를 쓰고, 편집 중(dirty)이면 미저장 편집을 덮지 않는다.
       const cur = currentRef.current
       if (cur && !dirty.current) {
-        const list = await api.getAnnotations(cur.id)
+        const [list, saved] = await Promise.all([api.getAnnotations(cur.id), api.getReview(cur.id)])
         if (currentRef.current?.id === cur.id && !dirty.current) {
-          const mapped = list.map((a) => ({ ...a, _key: `db-${a.id}` }))
-          annsRef.current = mapped
-          setAnns(mapped)
+          initReview(cur, mapAnnotations(list), saved)
         }
       }
       const bad = s.status !== 'completed'
@@ -149,41 +216,60 @@ export default function App() {
   useEffect(() => { refreshProjects() }, [])
 
   const openProject = async (p) => {
-    const full = await api.getProject(p.id)
+    const [full, imgs, caps] = await Promise.all([
+      api.getProject(p.id), api.listImages(p.id), api.capabilities().catch(() => ({})),
+    ])
+    setAvailable(!!caps.visual_transfer)
+    setDinoAvailable(!!caps.dinov3_transfer)
+    if (['dinov3', 'contrast'].includes(measurement?.mode) && !caps.dinov3_transfer) {
+      window.alert('DINOv3를 사용할 수 없습니다. 다른 측정 검색 방식을 선택하세요.')
+      return
+    }
+    setRun(measurement ? createTiming(measurement) : null)
+    setPrefetch(measurement?.prefetch ?? (localStorage.getItem(`prefetch:${p.id}`) === 'true'))
+    setMeasurementDone(false)
+    setMeasurement(null)
+    const mode = measurement?.mode ?? localStorage.getItem(`examples:${p.id}`)
+    setExampleMode(Object.hasOwn(searchModes, mode) && (mode !== 'single' || caps.visual_transfer)
+      && (!['dinov3', 'contrast'].includes(mode) || caps.dinov3_transfer)
+      ? mode : 'auto')
+    setFilter('all')
+    setSampling(null)
+    setHidden(new Set())
+    undoStack.current = []
+    elapsedByImage.current.clear()
     setProject(full)
     setActiveClass(full.ontology[0]?.name || '')
-    const imgs = await api.listImages(p.id)
     setImages(imgs)
     setCurrent(null); setAnns([])
     // 빈 프로젝트는 설정부터 해야 하고, 이미 이미지가 있으면 바로 라벨링이다
     setSetupOpen(imgs.length === 0)
     // 도는 중인 배치·심판 잡 복원은 useJob 훅이 project.id 변화를 보고 처리한다
-    // 첫 이미지 자동 열기 — 빈 캔버스로 시작하지 않게
-    if (imgs.length) {
-      const first = imgs.find((im) => im.status === 'prelabeled')
-        || imgs.find((im) => im.status === 'unlabeled') || imgs[0]
-      const list = await api.getAnnotations(first.id)
-      setCurrent(first)
-      setAnns(list.map((a) => ({ ...a, _key: `db-${a.id}` })))
-    }
+    // 첫 사진도 업로드 직후와 같은 경로로 열어 검수 기록을 함께 복원한다.
   }
 
-  const saveAnns = useCallback(async (imageId, list) => {
+  const persist = useCallback(async (session, list, progress, revision) => {
+    const imageId = session.id
     // id는 유지해서 보낸다 — 서버가 백그라운드로 채운 meta.vlm(유료 판정)을
     // 이 사본에 없어도 id 기준으로 보존 병합할 수 있게
-    const saved = await api.saveAnnotations(imageId, list.map(({ _key, ...a }) => a))
+    const ids = new Map(annsRef.current.map(a => [a._key, a.id]))
+    const saved = await api.saveAnnotations(imageId, list.map(({ _key, ...a }) => ({
+      ...a, id: ids.get(_key) ?? a.id, review_key: _key,
+    })), progress)
+    if (session !== clockRef.current) return
     // 새 어노테이션은 첫 저장 전까지 DB id가 없다. 서버가 돌려준 id를 화면의
     // 안정적인 _key에 연결하지 않으면 다음 자동저장에서 다시 새 행으로 취급돼,
     // 그 사이 백그라운드 VLM이 기록한 판정을 지울 수 있다.
     const byKey = new Map(list.map((a, i) => [a._key, saved.annotations?.[i]]))
     const syncIds = (source) => source.map((a) => {
       const row = byKey.get(a._key)
-      return row ? { ...a, id: row.id, meta: row.meta } : a
+      if (!row) return a
+      return { ...a, id: row.id, meta: annsRef.current === list ? row.meta : a.meta }
     })
     // 저장 비행 중 새 편집이 있었으면(annsRef가 이미 다른 참조) dirty를 지우지
     // 않는다 — 지우면 그 편집의 자동저장 타이머와 이탈 경고가 전부 조용히
     // 건너뛰어, "저장됨" 토스트를 보고 닫은 탭에서 마지막 편집이 사라진다
-    if (annsRef.current === list) {
+    if (session.revision === revision) {
       const synced = syncIds(list)
       annsRef.current = synced
       setAnns(synced)
@@ -210,31 +296,46 @@ export default function App() {
     setMsg('저장됨')
   }, [setMsg])
 
+  const saveAnns = useCallback((imageId, list) => {
+    const session = clockRef.current
+    if (session?.id !== imageId) return Promise.reject(new Error('현재 사진이 바뀌었습니다'))
+    const previous = saving.current
+    if (previous?.list === list && previous.session === session) return previous.run
+    const progress = session.read()
+    const revision = session.revision
+    const run = (previous?.run || Promise.resolve()).catch(() => {})
+      .then(() => persist(session, list, progress, revision))
+      .finally(() => { if (saving.current?.run === run) saving.current = null })
+    saving.current = { run, list, session }
+    return run
+  }, [persist])
+
   const openImage = useCallback(async (im) => {
     // 열기 순번 — 연속 이동(화살표 연타, 이동 직후 undo)에서 먼저 시작한
     // 열기의 fetch가 늦게 도착해 나중 이미지의 어노테이션을 덮는 레이스 차단
     const seq = ++openSeq.current
+    const visit = run?.open(im.id)
+    let entered = false
+    navigatingTo.current = im
     const cur = currentRef.current
-    if (dirty.current && cur) await saveAnns(cur.id, annsRef.current)
-    // 저장을 기다리는 사이 더 최신 열기가 시작됐으면 여기서 멈춘다 — 계속
-    // 진행하면 currentRef를 낡은 이미지로 되돌려 화면과 상태가 어긋난다
-    if (seq !== openSeq.current) return false
-    resetEmbed()
-    // ref를 즉시 갱신한다 — 리렌더를 기다리면 연속 처리에서 다음 호출이
-    // 아직 이전 이미지를 현재로 보고 같은 것을 또 처리한다
-    currentRef.current = im
-    setCurrent(im)
-    const list = await api.getAnnotations(im.id)
-    if (seq !== openSeq.current) return false // 더 최신 열기가 진행 중 — 낡은 응답 폐기
-    const mapped = list.map((a) => ({ ...a, _key: `db-${a.id}` }))
-    annsRef.current = mapped
-    setAnns(mapped)
-    setSelectedId(null)
-    setSuggest([])
-    dirty.current = false
-    // 이력은 지우지 않는다 — 이미지를 넘긴 뒤에도 되돌릴 수 있어야 한다
-    return true // 이 열기가 최신으로 완료됨 (경합 시 false)
-  }, [saveAnns])
+    try {
+      if (dirty.current && cur) await saveAnns(cur.id, annsRef.current)
+      if (seq !== openSeq.current) return false
+      const [list, saved] = await Promise.all([api.getAnnotations(im.id), api.getReview(im.id)])
+      if (seq !== openSeq.current || (dirty.current && cur)) return false
+      resetEmbed()
+      initReview(im, mapAnnotations(list), saved, visit)
+      entered = true
+      return true
+    } catch (e) {
+      visit?.close('failed')
+      setMsg(`사진 이동 실패: ${e.message}`, true)
+      return false
+    } finally {
+      if (!entered) visit?.close('cancelled')
+      if (seq === openSeq.current) navigatingTo.current = null
+    }
+  }, [saveAnns, initReview, setMsg, run])
 
   // 이미지가 처음 생기면 자동으로 연다. 프로젝트를 열 때만 열면, 임포트나
   // 업로드로 이미지를 넣은 직후 "좌측에서 이미지를 선택하세요"에 멈춰 있고
@@ -243,17 +344,20 @@ export default function App() {
     if (current || !images.length) return
     const first = images.find((im) => im.status === 'prelabeled')
       || images.find((im) => im.status === 'unlabeled') || images[0]
-    openImage(first)
-  }, [images, current, openImage])
+    if (project) openImage(first)
+  }, [images, current, project, openImage])
 
   // 캔버스 컨테이너 크기 추적 — 창 조절·패널 접기에도 캔버스가 따라간다
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = canvasHost.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => {
-      const { width, height } = e.contentRect
-      if (width > 0 && height > 0) setCanvasSize({ w: Math.round(width), h: Math.round(height) })
-    })
+    // 첫 프레임에도 실제 호스트 크기를 쓴다. ResizeObserver의 첫 통지는 그보다 늦을 수 있다.
+    const measure = () => {
+      const w = el.clientWidth, h = el.clientHeight
+      if (w && h) setCanvasSize(old => old.w === w && old.h === h ? old : { w, h })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [current?.id])
@@ -266,9 +370,24 @@ export default function App() {
     if (undoStack.current.length > 100) undoStack.current.shift()
   }, [])
 
-  const setAnnsDirty = useCallback((next) => {
+  const setAnnsDirty = useCallback((next, draft = false) => {
     const cur = currentRef.current
-    if (cur) pushHistory({ kind: 'anns', imageId: cur.id, before: annsRef.current })
+    const session = clockRef.current
+    if (!cur || !session) return
+    pushHistory({ kind: 'anns', imageId: cur.id, before: annsRef.current,
+      initial: session.initial, exemplarKey: session.exemplarKey })
+    session.edit()
+    if (!draft) session.visit?.edit()
+    if (draft) {
+      // 재검출은 모델 초안만 교체한다. 사람이 수정한 박스의 기준은 유지한다.
+      const kept = new Set(next.filter(a => a.source !== 'model').map(a => a._key))
+      session.initial = [...session.initial.filter(a => kept.has(a.key)),
+        ...snapshot(next.filter(a => a.source === 'model'))]
+    } else {
+      const prior = new Map(annsRef.current.map(a => [a._key, a]))
+      const last = next.find(a => a.source === 'human' && a !== prior.get(a._key))
+      if (last) session.exemplarKey = last._key
+    }
     dirty.current = true
     annsRef.current = next
     setAnns(next)
@@ -282,9 +401,10 @@ export default function App() {
 
     if (entry.kind === 'status') {
       await api.setImageStatus(entry.imageId, entry.before)
+      run?.undo(entry.imageId)
       setImages((imgs) => imgs.map((im) => (
         im.id === entry.imageId ? { ...im, status: entry.before } : im)))
-      if (target) await openImage(target)
+      if (target) await openImage({ ...target, status: entry.before })
       return setMsg(`${entry.was === 'approved' ? '승인' : '거부'} 취소${label}`)
     }
     // 어노테이션 되돌리기 — 대상 이미지를 "무조건" 다시 연다. currentRef가
@@ -293,20 +413,24 @@ export default function App() {
     // (실측: DB엔 복구됐는데 화면은 다음 이미지의 빈 캔버스). openImage는
     // 순번(openSeq)을 올려 비행 중인 열기를 무효화하므로 이게 유일한 안전 경로다.
     if (!target) return setMsg('되돌릴 이미지를 찾을 수 없습니다')
-    await openImage(target)
+    const opened = await openImage(target)
     // 그 사이 더 최신 이동이 시작됐으면 여기서 적용하면 안 된다 —
     // 엉뚱한 이미지에 이전 어노테이션이 저장된다. 되밀어 넣고 중단.
-    if (currentRef.current?.id !== entry.imageId) {
+    if (!opened || currentRef.current?.id !== entry.imageId) {
       undoStack.current.push(entry)
       return setMsg('이미지 이동과 겹쳐 되돌리기를 중단했습니다 — 다시 Cmd+Z')
     }
     dirty.current = true
+    clockRef.current.edit()
+    clockRef.current.visit?.edit()
+    clockRef.current.initial = entry.initial
+    clockRef.current.exemplarKey = entry.exemplarKey
     annsRef.current = entry.before
     setAnns(entry.before)
     setSelectedId(null)
     await saveAnns(entry.imageId, entry.before)
     setMsg(`실행 취소${label}`)
-  }, [openImage, saveAnns, setMsg])
+  }, [openImage, saveAnns, setMsg, run])
 
   // 되돌리기도 승인과 같은 큐에 태운다 — 처리 중에 끼어들면 이력과 실제
   // 상태가 어긋난다
@@ -319,12 +443,75 @@ export default function App() {
   // ref로 최신 목록·현재 이미지를 읽는다 — 연타 중 낡은 클로저를 보지 않게
   const moveImage = useCallback((delta) => {
     const list = visibleRef.current
-    const cur = currentRef.current
+    const cur = navigatingTo.current || currentRef.current
     if (!cur || !list.length) return Promise.resolve()
     const i = list.findIndex((im) => im.id === cur.id)
     const next = list[i + delta] || (i === -1 ? list[0] : null)
     return next ? openImage(next) : Promise.resolve()
   }, [openImage])
+
+  const prefetchRef = useRef(prefetch)
+  prefetchRef.current = prefetch
+  const searchNext = useCallback(async (mode, session, recheck = false) => {
+    cancelTransfer()
+    const controller = new AbortController()
+    const task = session.visit?.search(mode)
+    if (task) controller.signal.addEventListener('abort', task.cancel, { once: true })
+    searchRef.current = controller
+    const messages = {
+      contrast: '승인 예시와 직접 표시한 오답을 비교하는 중…',
+      feedback: '이 프로젝트의 수락·수정 이력으로 검색 방식을 고르는 중…',
+      adaptive: '승인 기록을 비교해 검색 방식을 고르는 중… 첫 검색은 모델 준비로 오래 걸릴 수 있습니다.',
+      dinov3: 'DINOv3로 예시 비교 중… 처음에는 모델과 예시를 불러옵니다.',
+    }
+    setTransfer({ pending: true, message: messages[mode] || '프로젝트 예시 검색 중…' })
+    try {
+      const started = performance.now()
+      const r = await session.track(() => api.transfer(session.id, mode, controller.signal, prefetchRef.current, recheck))
+      if (!controller.signal.aborted && session === clockRef.current) {
+        if (!r.images) return setTransfer({ task, message: '직접 그리거나 고친 박스를 승인하면 다음 사진부터 참고합니다.' })
+        session.recordMode(mode)
+        setTransfer({ task, hit: r.prefetch_hit, loads: r.model_load_ms, examples: r.examples, results: r.detections, missing: r.missing, routing: r.routing,
+          elapsed: Math.round(performance.now() - started),
+          message: r.examples.length ? null : '맞는 예시가 없습니다. 모양·해상도와 검색 방식을 확인하세요.' })
+      }
+    } catch (e) {
+      if (!controller.signal.aborted && session === clockRef.current)
+        setTransfer({ task, message: e.message, failed: true })
+    }
+  }, [cancelTransfer])
+
+  // 수락만 하고 넘기거나 프로젝트를 다시 열어도 이전 직접 수정 예시를 사용한다.
+  const hasExamples = images.some(im => im.status === 'approved' && im.review_source === 'manual')
+  const photo = images.find(im => im.id === current?.id)
+  const canSearch = !!photo && !sampling && !photo.is_val && !['val', 'test'].includes(photo.split)
+    && ['unlabeled', 'prelabeled'].includes(photo.status)
+  useEffect(() => {
+    cancelTransfer()
+    if (!clock || !canSearch || !hasExamples) return
+    if (exampleMode === 'off') {
+      clock.recordMode('off')
+      return
+    }
+    searchNext(exampleMode, clock)
+    return () => searchRef.current?.abort()
+  }, [clock, exampleMode, canSearch, hasExamples, ontologyRevision, searchNext, cancelTransfer])
+
+  const lookaheadPid = project?.id
+  const lookaheadId = prefetch && !sampling && current && !transfer?.pending && !transfer?.failed
+    && !transfer?.dismissed && (!canSearch || !hasExamples || exampleMode === 'off' || transfer)
+    ? nextPhoto(visible, current.id) : null
+  const engine = hasExamples && transfer?.examples?.length
+    ? featureEngine(exampleMode, transfer.routing?.route) : null
+  useEffect(() => {
+    if (!lookaheadPid || !lookaheadId || job?.status === 'running') return
+    return scheduleNext({
+      url: api.imageUrl(lookaheadId), image: new Image(),
+      idle: callback => window.requestIdleCallback ? window.requestIdleCallback(callback) : setTimeout(callback, 50),
+      cancelIdle: handle => window.cancelIdleCallback ? window.cancelIdleCallback(handle) : clearTimeout(handle),
+      prepare: engine && (signal => api.prepare(lookaheadPid, lookaheadId, engine, signal)),
+    })
+  }, [lookaheadPid, lookaheadId, engine, ontologyRevision, job?.status])
 
   // 자동 저장 — 수정 후 2초 조용하면 저장 (S 강제도 여전히 가능).
   // 실패를 반드시 알린다. 예전엔 catch가 없어 서버가 죽으면 콘솔에
@@ -379,11 +566,30 @@ export default function App() {
     queue.current = queue.current.then(async () => {
       const cur = currentRef.current
       if (!cur) return
-      await saveAnns(cur.id, annsRef.current)
+      const session = clockRef.current
+      const progress = session.read()
+      const previous = imagesRef.current.find(im => im.id === cur.id)?.status ?? cur.status
+      const done = session.visit?.save(status, changes(session.initial, annsRef.current))
+      try {
+        if (dirty.current) await saveAnns(cur.id, annsRef.current)
+        if (session !== clockRef.current || dirty.current) {
+          done?.('cancelled')
+          return setMsg('편집 또는 이동 중입니다. 다시 승인해 주세요.')
+        }
+        await api.setImageStatus(cur.id, status, progress)
+        done?.(session === clockRef.current && !dirty.current ? 'saved' : 'superseded')
+      } catch (e) {
+        done?.('failed')
+        throw e
+      }
       // 되돌릴 수 있게 이전 상태를 남긴다 — 오승인 복구의 유일한 경로
-      pushHistory({ kind: 'status', imageId: cur.id, before: cur.status, was: status })
-      await api.setImageStatus(cur.id, status)
-      setImages((imgs) => imgs.map((im) => (im.id === cur.id ? { ...im, status } : im)))
+      pushHistory({ kind: 'status', imageId: cur.id, before: previous, was: status })
+      setImages((imgs) => imgs.map((im) => (im.id === cur.id ? { ...im, status, review_source: 'manual' } : im)))
+      if (session !== clockRef.current || dirty.current) return
+      session.complete = true
+      cancelTransfer()
+      setSuggest([])
+      setCurrent({ ...cur, status })
       setMsg(`${status === 'approved' ? '승인' : '거부'} → 다음 이미지 · Cmd+Z로 취소`)
       await moveImage(1)
       // 리스트 끝이면 앞쪽에 남은 리뷰 대기로 순환한다 — 여기서 멈추면 A 연타
@@ -395,14 +601,14 @@ export default function App() {
       }
     }).catch((e) => setMsg(`상태 변경 실패: ${e.message}`))
     return queue.current
-  }, [saveAnns, moveImage, openImage, setMsg, pushHistory])
+  }, [saveAnns, moveImage, openImage, setMsg, pushHistory, cancelTransfer])
 
   // 전역 핫키
   useEffect(() => {
     const h = (e) => {
       // SELECT도 제외한다 — 클래스 드롭다운을 열고 화살표로 고르는 중이면
       // 그 입력이지 박스 미세조정이 아니다
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
+      if (e.target.closest?.('dialog') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); return }
       if (e.key === 'Escape') {
         if (showHelp) setShowHelp(false)
@@ -428,7 +634,9 @@ export default function App() {
       else if ((e.key === 'x' || e.key === 'X') && !sampling) setStatus('rejected')
       else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedId) { setAnnsDirty(anns.filter((a) => a._key !== selectedId)); setSelectedId(null) }
-      } else if ((e.key === 's' || e.key === 'S') && current) saveAnns(current.id, anns)
+      } else if ((e.key === 's' || e.key === 'S') && current) {
+        if (dirty.current) saveAnns(current.id, anns).catch(() => setSaveError(true))
+      }
       else if (e.key === 'b' || e.key === 'B') setTool('box')
       else if (e.key === 'm' || e.key === 'M') setTool('sam')
       else if (e.key === 'e' || e.key === 'E') setTool('ex')
@@ -474,6 +682,7 @@ export default function App() {
       <div className="page">
         <h2>오토라벨</h2>
         <p className="hint">프로젝트를 선택하거나 새로 만드세요. 흐름: 클래스 정의 → 이미지 업로드 → 오토라벨 → 리뷰 → (자동) 전용 모델 학습</p>
+        <TimingSetup value={measurement} onChange={setMeasurement} report={report} />
         <ProjectPicker projects={projects} onOpen={openProject} onDeleted={refreshProjects} />
       </div>
     )
@@ -481,11 +690,49 @@ export default function App() {
 
   const approved = images.filter((im) => im.status === 'approved').length
   const activeQuality = trainInfo.active_model ? modelQuality(trainInfo.active_model) : null
+  const proposals = transferProposals(transfer?.results || [], anns, clock?.negatives).filter(d =>
+    !hidden.has(d.class_name) && project.ontology.some(c => c.name === d.class_name))
+  const markWrong = (proposal, removeIndex) => {
+    if (!clock || clock !== clockRef.current || clock.complete) return
+    if (proposal && (!proposals.includes(proposal) || clock.negatives.length >= 32)) return
+    const original = proposal && transfer.results.find(d => d.meta === proposal.meta)
+    clock.negatives = original
+      ? [...clock.negatives, { class_name: original.class_name, bbox: original.bbox }]
+      : clock.negatives.filter((_, i) => i !== removeIndex)
+    clock.edit()
+    clock.visit?.edit()
+    dirty.current = true
+    annsRef.current = [...annsRef.current]
+    setAnns(annsRef.current)
+  }
+  const acceptProposal = d => {
+    if (!proposals.includes(d) || clock !== clockRef.current) return
+    setAnnsDirty(applyProposal(d, anns))
+    const remaining = transfer.results.filter(s => s.meta !== d.meta)
+    setTransfer({ ...transfer, results: remaining, applied: true })
+    setMsg(d.replaceKey ? '박스 종류를 변경했습니다 · Cmd+Z로 취소' : '예시 후보를 추가했습니다 · Cmd+Z로 취소')
+  }
 
   return (
     <div className="app">
       <header className="header">
-        <button onClick={() => setProject(null)}>← 프로젝트</button>
+        <button onClick={async () => {
+          if (dirty.current && current) {
+            try { await saveAnns(current.id, annsRef.current) }
+            catch (e) { return setMsg(`저장 실패: ${e.message}`, true) }
+            if (dirty.current) return
+          }
+          ++openSeq.current
+          finishTiming('project_left')
+          navigatingTo.current = null
+          cancelTransfer()
+          clockRef.current = null
+          setClock(null)
+          setCurrent(null)
+          setImages([])
+          setProject(null)
+          refreshProjects()
+        }}>← 프로젝트</button>
         <b>{project.name}</b>
         <div className="progress" title={`승인 ${approved} / 전체 ${images.length}`}>
           <div className="progress-fill" style={{ width: images.length ? `${(approved / images.length) * 100}%` : 0 }} />
@@ -505,6 +752,9 @@ export default function App() {
         )}
         <button onClick={() => setShowHelp(true)}>단축키 (?)</button>
       </header>
+      {(run || (measurementDone && report)) &&
+        <TimingBar run={run} finish={() => finishTiming('finished')} report={report}
+          hide={() => setMeasurementDone(false)} />}
 
       <div className="layout">
         <aside className="sidebar">
@@ -523,10 +773,8 @@ export default function App() {
               } catch (e) { setMsg(`배치 시작 실패: ${e.message}`) }
             }}
           />
-          {!trainInfo.active_model && (
-            <FoundationProfile projectId={project.id} approved={approved}
-              jobStatus={job?.status} />
-          )}
+          <FoundationProfile key={project.id} projectId={project.id} approved={approved}
+            ontologyRevision={ontologyRevision} jobStatus={job?.status} hasStudent={!!trainInfo.active_model} />
           {sampling && (
             <SamplingPanel plan={sampling} current={current} sampleImages={visible}
               onOpen={openImage} onClose={() => setSampling(null)}
@@ -570,14 +818,14 @@ export default function App() {
           </button>
           {setupOpen && (
             <div className="setup-body" id="setup-tools">
-          <OntologyEditor project={project} setProject={setProject} />
+          <OntologyEditor project={project} setProject={setProject} saveOntology={saveOntology} />
           <UploadBox project={project} onMsg={setMsg}
             onUploaded={async () => setImages(await api.listImages(project.id))} />
           <VideoUpload project={project} onMsg={setMsg}
             onDone={async () => setImages(await api.listImages(project.id))} />
           <LinkImport project={project} onMsg={setMsg}
             onDone={async () => setImages(await api.listImages(project.id))} />
-          <PromptLab project={project} setProject={setProject} onMsg={setMsg}
+          <PromptLab project={project} setProject={setProject} saveOntology={saveOntology} onMsg={setMsg}
             hasImages={images.length > 0} />
           <VlmJudge project={project} setProject={setProject} onMsg={setMsg}
             onDone={async () => {
@@ -587,7 +835,7 @@ export default function App() {
               if (cur && !dirty.current) {
                 const list = await api.getAnnotations(cur.id)
                 if (currentRef.current?.id === cur.id && !dirty.current) {
-                  const mapped = list.map((a) => ({ ...a, _key: `db-${a.id}` }))
+                  const mapped = mapAnnotations(list)
                   annsRef.current = mapped
                   setAnns(mapped)
                 }
@@ -642,7 +890,7 @@ export default function App() {
                         approval_model_id: lastQa.model_id,
                       } : c
                     })
-                    await api.saveOntology(project.id, next)
+                    await saveOntology(project.id, next)
                     setProject({ ...project, ontology: next })
                     setMsg('QA 검증 임계값 적용됨 — 다음 오토라벨과 검증 모델 자동 승인에 반영')
                   }}>✓ QA 임계값 적용</button>
@@ -757,10 +1005,11 @@ export default function App() {
               // 이미지가 그대로일 때만 반영한다.
               const iid = current.id
               setMsg('오토라벨 중…')
-              const r = await api.autolabelOne(iid, project.ontology, {
+              const r = await clock.track(() => api.autolabelOne(iid, project.ontology, {
                 profile: trainInfo.active_model && recallMode ? 'recall' : 'balanced',
-              })
-              if (currentRef.current?.id !== iid) {
+              })).catch(e => { setMsg(e.message, true); return null })
+              if (!r) return
+              if (clockRef.current !== clock) {
                 return setMsg('이미지를 이동해 오토라벨 결과를 버렸습니다 — 그 이미지에서 다시 실행하세요', true)
               }
               const merged = mergeAutolabelDrafts(
@@ -768,7 +1017,7 @@ export default function App() {
                 r.detections.map((d, i) => ({
                   ...d, _key: `auto-${Date.now()}-${i}`, source: 'model',
                 })))
-              setAnnsDirty(merged.annotations)
+              setAnnsDirty(merged.annotations, true)
               const note = [
                 merged.replaced ? `기존 초안 ${merged.replaced}개 교체` : '',
                 merged.suppressed ? `사람 라벨 중복 ${merged.suppressed}개 억제` : '',
@@ -781,10 +1030,11 @@ export default function App() {
                   if (!current) return
                   const iid = current.id
                   setMsg('모델 제안 확인 중…')
-                  const r = await api.suggestions(iid)
+                  cancelTransfer()
+                  const r = await clock.track(() => api.suggestions(iid))
                   // 응답 대기 중 이미지를 옮겼으면 버린다 — 다른 이미지 위에
                   // 엉뚱한 점선 제안이 뜬다
-                  if (currentRef.current?.id !== iid) return
+                  if (clockRef.current !== clock) return
                   setSuggest(r.missing_labels)
                   setMsg(r.missing_labels.length
                     ? `누락 의심 ${r.missing_labels.length}개 — 점선 박스 클릭하면 라벨로 추가됩니다`
@@ -802,10 +1052,38 @@ export default function App() {
             {tool === 'sam' && <>객체를 클릭하면 마스크가 생깁니다 · 클릭=다음 객체(이전 확정) · <kbd>Shift</kbd>+클릭=현재 객체 넓히기 · 우클릭=빼기 · <kbd>Enter</kbd> 확정</>}
             {tool === 'ex' && <>찾고 싶은 객체 하나에 박스를 그리면, 같은 이미지에서 <b>닮은 것을 모두</b> 찾아줍니다 (텍스트로 부르기 어려운 객체용)</>}
           </div>
+          {current && clock && !sampling && (
+            <ReviewBar clock={clock} anns={anns} pid={project.id} available={available} measuring={!!run}
+              prefetch={prefetch} changePrefetch={enabled => {
+                localStorage.setItem(`prefetch:${project.id}`, String(enabled))
+                setPrefetch(enabled)
+              }}
+              dinoAvailable={dinoAvailable}
+              mode={exampleMode} changeMode={mode => {
+                if (mode === exampleMode) return
+                cancelTransfer()
+                localStorage.setItem(`examples:${project.id}`, mode)
+                setExampleMode(mode)
+              }}
+              markWrong={markWrong}
+              retry={() => searchNext(exampleMode, clock, ['feedback', 'contrast'].includes(exampleMode))}
+              autoTrain={!!project.auto_train} toggleTraining={async () => {
+                try {
+                  const { enabled } = await api.setAutoTrain(project.id, !project.auto_train)
+                  setProject(p => p?.id === project.id ? { ...p, auto_train: enabled } : p)
+                } catch (e) { setMsg(e.message, true) }
+              }}
+              transfer={transfer} proposals={proposals} accept={acceptProposal}
+              dismiss={() => {
+                cancelTransfer()
+                setTransfer({ dismissed: true, message: '이번 사진의 예시 검색을 닫았습니다.' })
+              }} />
+          )}
           {current ? (
             <div className="workspace">
               <div className="canvas-host" ref={canvasHost}>
               <Canvas
+                clock={clock}
                 imageUrl={api.imageUrl(current.id)}
                 imageId={current.id} tool={tool} onMsg={setMsg}
                 anns={anns} setAnns={setAnnsDirty} hidden={hidden}
@@ -813,25 +1091,26 @@ export default function App() {
                 activeClass={activeClass}
                 selectedId={selectedId} setSelectedId={setSelectedId}
                 hoverId={hoverId}
-                suggestions={suggest}
+                suggestions={[...proposals, ...suggest]}
                 onAcceptSuggestion={(s, i) => {
+                  if (proposals.includes(s)) return acceptProposal(s)
                   setAnnsDirty([...anns, {
                     ...s, _key: `sug-${Date.now()}-${i}`, source: 'model',
                     meta: { applied_from: 'suggestion' },
                   }])
-                  setSuggest(suggest.filter((_, j) => j !== i))
+                  setSuggest(suggest.filter(d => d !== s))
                   setMsg('제안 수락 — 라벨로 추가됨')
                 }}
                 onExemplar={async (bbox) => {
                   const iid = current.id
                   setMsg('예시로 유사 객체 검색 중…')
-                  const r = await api.exemplar(iid, bbox, activeClass)
+                  const r = await clock.track(() => api.exemplar(iid, bbox, activeClass))
                   // 단건 오토라벨과 같은 레이스 — 요청 이미지가 그대로일 때만 반영
-                  if (currentRef.current?.id !== iid) {
+                  if (clockRef.current !== clock) {
                     return setMsg('이미지를 이동해 예시 매칭 결과를 버렸습니다 — 그 이미지에서 다시 실행하세요', true)
                   }
                   setAnnsDirty([...annsRef.current, ...r.detections.map((d, i) => ({
-                    ...d, _key: `ex-${Date.now()}-${i}`, source: 'model', meta: { engine: 'exemplar' } }))])
+                    ...d, _key: `ex-${Date.now()}-${i}`, source: 'model', meta: { engine: 'exemplar' } }))], true)
                   setMsg(`예시 매칭 ${r.detections.length}개 — 틀린 것만 정리하세요`)
                 }}
                 size={canvasSize}
@@ -910,20 +1189,22 @@ function NextStep({ project, images, trainInfo, job, onAutolabel }) {
   else if (job?.status === 'running')
     step = { n: 3, title: `오토라벨 중… ${job.done ?? 0}/${job.total}`, desc: '완료되면 리뷰 대기로 넘어갑니다' }
   else if (!labeled)
-    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '모델이 전 이미지에 라벨 초안을 깝니다', action: { label: '▶ 전체 오토라벨 실행', fn: onAutolabel } }
+    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '검수 전 이미지에 라벨 초안을 만듭니다.', action: { label: '▶ 전체 오토라벨 실행', fn: onAutolabel } }
   else if (pending)
     step = { n: 4, title: `리뷰 ${pending}장 남음`, desc: '맞으면 A(승인), 틀리면 고친 뒤 A. 필요 없으면 X(거부)' }
   else if (training)
     step = { n: 5, title: `전용 모델 학습 중${trainInfo.job.epoch ? ` · ${trainInfo.job.epoch}/${trainInfo.job.epochs} epoch` : '…'}`,
       desc: `${trainingPhaseLabel(trainInfo.job.phase)} — 학습센터에서 진행률과 남은 시간을 확인하세요` }
-  else if (approved < MIN_APPROVED)
+  else if (!project.auto_train && !model)
+    step = { n: 5, title: `직접 검수 · 승인 ${approved}장`, desc: '자동 학습 꺼짐 · 예시 검색은 학습 없이도 사용할 수 있습니다.' }
+  else if (project.auto_train && approved < MIN_APPROVED)
     step = { n: 5, title: `전용 모델까지 승인 ${approved}/${MIN_APPROVED}장`, desc: `${MIN_APPROVED - approved}장 더 승인하면 자동으로 학습이 시작됩니다` }
   else if (!model)
     step = { n: 5, title: '학습 준비 완료', desc: '"지금 학습"을 누르거나 승인을 더 쌓으세요' }
   else if (!quality.usable)
     step = { n: 5, title: `활성 모델 ${quality.label}`, desc: '학습센터에서 성능표가 포함된 Colab 결과를 가져오고 검증된 후보를 적용하세요' }
   else
-    step = { n: 6, title: `${quality.label} 가동 중 (mAP50 ${model.map50?.toFixed(2) ?? '—'})`, desc: '이미지를 더 넣고 오토라벨 → 리뷰를 반복하면 정확도가 계속 올라갑니다' }
+    step = { n: 6, title: `${quality.label} 가동 중 (mAP50 ${model.map50?.toFixed(2) ?? '—'})`, desc: '새 이미지에서 오탐과 누락을 검수하고 학습센터에서 성능 변화를 확인하세요.' }
 
   return (
     <div className="nextstep">
@@ -946,66 +1227,6 @@ function NextStep({ project, images, trainInfo, job, onAutolabel }) {
   )
 }
 
-const FOUNDATION_LABELS = {
-  comparing: ['비교 중', 'neutral'],
-  sam3: ['SAM3', 'sam3'],
-  gdino: ['GDINO', 'gdino'],
-  ensemble: ['둘 함께', 'ensemble'],
-}
-
-function FoundationProfile({ projectId, approved, jobStatus }) {
-  const [profile, setProfile] = useState(null)
-
-  useEffect(() => {
-    let cancelled = false
-    api.foundationProfile(projectId)
-      .then((result) => { if (!cancelled) setProfile(result) })
-      .catch(() => { if (!cancelled) setProfile(null) })
-    return () => { cancelled = true }
-  }, [projectId, approved, jobStatus])
-
-  if (!profile) return null
-  const ready = profile.status === 'ready'
-  const baseReviewed = Math.min(profile.reviewed_images, profile.required_images)
-  const reviewLabel = profile.reviewed_images > profile.required_images
-    ? `기본 ${baseReviewed}/${profile.required_images}장 · 누적 ${profile.reviewed_images}장`
-    : `기본 ${baseReviewed}/${profile.required_images}장`
-  return (
-    <div className={`card foundation-profile ${profile.status}`}>
-      <div className="foundation-head">
-        <b>초기 엔진 학습</b>
-        <span>{reviewLabel}</span>
-      </div>
-      <div className="progress mini" aria-label={`기본 교차 검수 ${baseReviewed}/${profile.required_images}장`}>
-        <div className="progress-fill" style={{
-          width: `${Math.min(100, profile.reviewed_images / profile.required_images * 100)}%`,
-        }} />
-      </div>
-      <p className="foundation-guide">
-        {ready
-          ? '다음 배치부터 클래스별로 검수 작업이 적었던 엔진을 자동 사용합니다.'
-          : profile.remaining_images
-            ? `교차 시험 후보를 고쳐 승인하세요. ${profile.remaining_images}장 더 보면 자동 선택합니다.`
-            : '정답 객체가 적은 클래스는 표본을 더 승인하는 동안 계속 비교합니다.'}
-      </p>
-      {profile.reviewed_images > 0 && (
-        <div className="foundation-classes">
-          {profile.classes.map((item) => {
-            const [label, tone] = FOUNDATION_LABELS[item.selection] || FOUNDATION_LABELS.comparing
-            return (
-              <div className="foundation-class" key={item.name}>
-                <span title={`정답 객체 ${item.support}개`}>{item.name}</span>
-                <b className={`foundation-choice ${tone}`}>{label}</b>
-              </div>
-            )
-          })}
-        </div>
-      )}
-      <small>기준: 오검출 삭제 1 · 누락 새로 그리기 3</small>
-    </div>
-  )
-}
-
 function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, setHoverId,
   onDelete, onClass, hidden, setHidden }) {
   const listRef = useRef()
@@ -1020,9 +1241,9 @@ function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, setHover
   const shown = anns.filter((a) => !hidden.has(a.class_name))
   const ensemble = ensembleReviewSummary(anns)
   const ensembleUi = {
-    consensus: { label: '둘 합의', title: 'SAM3와 Grounding DINO가 같은 클래스·객체로 합의' },
-    sam3_only: { label: 'S만', title: 'SAM3만 찾은 후보 — 우선 검수' },
-    gdino_only: { label: 'G만', title: 'Grounding DINO만 찾은 후보 — 우선 검수' },
+    consensus: { label: '두 모델 일치', title: 'SAM 3와 Grounding DINO가 같은 물체로 판단' },
+    sam3_only: { label: 'SAM 3 단독', title: 'SAM 3만 찾은 후보 — 우선 검수' },
+    gdino_only: { label: 'DINO 단독', title: 'Grounding DINO만 찾은 후보 — 우선 검수' },
   }
   // 캔버스에서 박스를 클릭하면 패널의 해당 행으로 스크롤
   useEffect(() => {
@@ -1047,15 +1268,15 @@ function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, setHover
             ))}
           </div>
           <div className="hint">
-            클래스를 눌러 캔버스에서 숨기거나 다시 표시합니다 · 행에 마우스를 올리면 해당 박스만 밝게
+            이름을 누르면 해당 종류의 박스를 숨기거나 다시 표시합니다.
           </div>
         </>
       )}
       {ensemble.total > 0 && (
         <div className="ensemble-review-summary" role="status">
-          <div><span className="ensemble-chip consensus">둘 합의 {ensemble.consensus}</span>
+          <div><span className="ensemble-chip consensus">두 모델 일치 {ensemble.consensus}</span>
             <span className="ensemble-chip solo">단독 {ensemble.reviewFirst}</span></div>
-          <small>{ensemble.reviewFirst ? '단독 후보가 목록 앞쪽입니다 · 먼저 수정·삭제하세요' : '두 모델이 모든 후보에 합의했습니다 · 표본 확인은 필요합니다'}</small>
+          <small>{ensemble.reviewFirst ? '한 모델만 찾은 박스부터 확인하세요.' : '두 모델이 찾은 박스도 확인해 주세요.'}</small>
         </div>
       )}
       {anns.length === 0 && <div className="hint">아직 없음 — 오토라벨 또는 드래그로 시작</div>}
@@ -1072,24 +1293,27 @@ function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, setHover
           onMouseLeave={() => setHoverId(null)}>
           <span className="annidx">{i + 1}</span>
           <i style={{ background: classColor(ontology, a.class_name) }} />
-          <select value={a.class_name} onClick={(e) => e.stopPropagation()}
+          <select value={a.class_name} aria-label={`${i + 1}번 박스 종류`} title={a.class_name} onClick={(e) => e.stopPropagation()}
             onChange={(e) => onClass(a._key, e.target.value)}>
             {ontology.map((c) => <option key={c.name}>{c.name}</option>)}
           </select>
-          <small>{a.confidence != null ? a.confidence.toFixed(2) : ''} {a.source === 'model' ? '🤖' : '✍️'}{a.segmentation ? ' ▦' : ''}</small>
-          {a.meta?.ensemble?.agreement && (
-            <span className={`ensemble-chip row ${a.meta.ensemble.agreement}`}
-              title={ensembleUi[a.meta.ensemble.agreement]?.title || '앙상블 후보'}>
-              {ensembleUi[a.meta.ensemble.agreement]?.label || '후보'}
-            </span>
-          )}
-          {a.meta?.vlm && (
-            <span className={`vchip ${a.meta.vlm.verdict}`}
-              title={`문맥 심판: ${a.meta.vlm.reason}`}>
-              {a.meta.vlm.verdict === 'pass' ? '✓' : a.meta.vlm.verdict === 'fail' ? '✗' : '?'}
-            </span>
-          )}
-          <button className="x" onClick={(e) => { e.stopPropagation(); onDelete(a._key) }}>×</button>
+          <button className="x" aria-label={`${i + 1}번 ${a.class_name} 박스 삭제`}
+            onClick={(e) => { e.stopPropagation(); onDelete(a._key) }}>×</button>
+          <div className="ann-evidence">
+            <small>{a.source === 'model' ? 'AI' : isExample(a) ? '예시 수락' : '직접 입력'} {a.confidence?.toFixed(2)}{a.segmentation ? ' ▦' : ''}</small>
+            {a.meta?.ensemble?.agreement && (
+              <span className={`ensemble-chip row ${a.meta.ensemble.agreement}`}
+                title={ensembleUi[a.meta.ensemble.agreement]?.title || '앙상블 후보'}>
+                {ensembleUi[a.meta.ensemble.agreement]?.label || '후보'}
+              </span>
+            )}
+            {a.meta?.vlm && (
+              <span className={`vchip ${a.meta.vlm.verdict}`}
+                title={`문맥 심판: ${a.meta.vlm.reason}`}>
+                {a.meta.vlm.verdict === 'pass' ? '✓' : a.meta.vlm.verdict === 'fail' ? '✗' : '?'}
+              </span>
+            )}
+          </div>
         </div>
       ))}
     </div>
@@ -1178,7 +1402,7 @@ function ProjectPicker({ projects, onOpen, onDeleted }) {
   )
 }
 
-function OntologyEditor({ project, setProject }) {
+function OntologyEditor({ project, setProject, saveOntology }) {
   const [rows, setRows] = useState(project.ontology)
   const [state, setState] = useState('saved')
   const rowsRef = useRef(project.ontology)
@@ -1193,7 +1417,7 @@ function OntologyEditor({ project, setProject }) {
     // 요청을 직렬화한다. 키 입력 A의 느린 응답이 더 최신 B를 나중에 덮는
     // 온톨로지 전체 PUT 레이스를 막는다.
     const run = saveQueue.current.catch(() => {}).then(
-      () => api.saveOntology(project.id, snapshot))
+      () => saveOntology(project.id, snapshot))
     saveQueue.current = run
     run.then(() => {
       if (rowsRef.current === snapshot) {
@@ -1204,7 +1428,7 @@ function OntologyEditor({ project, setProject }) {
       if (rowsRef.current === snapshot) setState('error')
     })
     return run
-  }, [project.id])
+  }, [project.id, saveOntology])
   useEffect(() => {
     rowsRef.current = project.ontology
     dirtyRef.current = false
@@ -1216,7 +1440,7 @@ function OntologyEditor({ project, setProject }) {
       if (dirtyRef.current) {
         const snapshot = rowsRef.current
         saveQueue.current = saveQueue.current.catch(() => {}).then(
-          () => api.saveOntology(project.id, snapshot))
+          () => saveOntology(project.id, snapshot))
       }
     }
   }, [project.id]) // eslint-disable-line
@@ -1358,7 +1582,7 @@ function VideoUpload({ project, onMsg, onDone }) {
 // 프롬프트 실험 — 후보를 표본 몇 장에 돌려 비교하고 이긴 것을 클래스에 적용.
 // 제로샷 품질은 프롬프트가 좌우하는데, 예전엔 프롬프트를 바꿔 전체를 다시
 // 돌려보는 것 말고 비교할 방법이 없었다.
-function PromptLab({ project, setProject, onMsg, hasImages }) {
+function PromptLab({ project, setProject, saveOntology, onMsg, hasImages }) {
   const [open, setOpen] = useState(false)
   const [cls, setCls] = useState(project.ontology[0]?.name || '')
   const [text, setText] = useState('')
@@ -1380,7 +1604,7 @@ function PromptLab({ project, setProject, onMsg, hasImages }) {
 
   const apply = async (prompt) => {
     const onto = project.ontology.map((c) => (c.name === cls ? { ...c, prompt } : c))
-    await api.saveOntology(project.id, onto)
+    await saveOntology(project.id, onto)
     setProject({ ...project, ontology: onto })
     onMsg(`"${prompt}" 적용됨 — 전체 오토라벨을 다시 실행하세요`)
   }

@@ -318,6 +318,12 @@ def maybe_start_training(pid: int, force: bool = False, debounce: bool = False) 
     debounce=True면 승인이 멈춘 뒤에 시작한다. 240장을 연속 승인하는 동안
     첫 몇 장만으로 학습이 시작돼 나머지가 반영되지 않던 문제를 막는다.
     """
+    if not force:
+        conn = get_db()
+        enabled = conn.execute("SELECT auto_train FROM projects WHERE id=?", (pid,)).fetchone()
+        conn.close()
+        if not enabled or not enabled["auto_train"]:
+            return {"status": "disabled"}
     if debounce and not force:
         running = job_status(pid)
         if running.get("status") == "running":

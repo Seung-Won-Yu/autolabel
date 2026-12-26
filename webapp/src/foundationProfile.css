@@ -1,0 +1,39 @@
+.fp-open {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  background: var(--bg2); font-weight: 650; flex-shrink: 0;
+}
+.fp-open small { margin-left: auto; color: var(--dim); font-size: 12px; font-weight: 500; }
+.fp-open > span:last-child { font-size: 18px; color: var(--dim); }
+.fp-dialog {
+  width: min(610px, 94vw); max-width: none; margin: auto; padding: 0; max-height: 92dvh;
+  background: var(--bg2); color: var(--text); border: 1px solid #465261; border-radius: 12px;
+  font-size: 14px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere;
+  overscroll-behavior: contain; font-variant-numeric: tabular-nums;
+}
+.fp-dialog::backdrop { background: rgb(4 9 18 / 72%); }
+.fp-dialog header, .fp-sample {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+}
+.fp-dialog header {
+  position: sticky; top: 0; background: var(--bg2); padding: 14px 20px;
+  border-bottom: 1px solid var(--border); z-index: 1;
+}
+.fp-dialog h2 { font-size: 19px; }
+.fp-body { padding: 18px 20px 22px; }
+.fp-guide { margin-bottom: 14px; color: #c4d9ff; }
+.fp-sample { padding: 10px 14px; border-radius: 6px; background: #223047; font-size: 13px; }
+.fp-scores { border-collapse: collapse; width: 100%; font-size: 13px; }
+.fp-scores caption { font-size: 15px; font-weight: 700; text-align: left; padding: 18px 0 6px; }
+.fp-scores th, .fp-scores td { padding: 6px; border-bottom: 1px solid var(--border); text-align: right; }
+.fp-scores th:first-child { text-align: left; max-width: 10em; }
+.fp-scores thead { background: var(--bg3); color: #c2cbd6; }
+.fp-scores tbody th { font-weight: 500; }
+.fp-choice { color: #89e8ad; }
+.fp-note { font-size: 12px; margin-top: 10px; color: #adb7c5; }
+.fp-note summary { cursor: pointer; color: #a8ccff; font-size: 13px; }
+.fp-note p { margin-top: 8px; }
+@media (max-width: 480px) {
+  .fp-dialog header, .fp-body { padding: 12px; }
+  .fp-scores th, .fp-scores td { padding: 5px 3px; font-size: 12px; }
+  .fp-scores th:first-child { max-width: 6em; }
+}

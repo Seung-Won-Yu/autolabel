@@ -1,4 +1,4 @@
-const overlap = (a, b) => {
+export const overlap = (a, b) => {
   const [ax, ay, aw, ah] = a
   const [bx, by, bw, bh] = b
   const iw = Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx))

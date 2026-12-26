@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -19,8 +20,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from server import ensemble, foundation, importer, jobs, ml, parts, tiling, train, video, vlm
+from server import adaptive, dinov3, ensemble, examples, foundation, importer, jobs, lookahead, ml, parts, review, tiling, train, video, vlm
 from server.db import get_db, init_db, row_to_dict
+from server import feedback
 
 DATA_ROOT = Path(os.environ.get("AUTOLABEL_DATA")
                  or Path(__file__).parent.parent / "data")
@@ -132,6 +134,8 @@ def capabilities():
         "sam3_hint": "models/sam3.pt 를 두면 텍스트 검출이 SAM 3로 승급됩니다 "
                      "(huggingface.co/facebook/sam3 접근 승인 후 다운로드)",
         "sam_encoder": not ml.NO_MODELS and Path(ml.SAM_CKPT).exists(),
+        "visual_transfer": ml.transfer_available(),
+        "dinov3_transfer": dinov3.available(),
         "device": ml.DEVICE,
         "models_disabled": ml.NO_MODELS,
         # 문맥 심판(rubric 기반 박스 판정)에 쓸 VLM 제공자 — 없으면 null
@@ -385,21 +389,57 @@ def image_thumb(iid: int, size: int = 96):
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.get("/api/images/{iid}/review")
+def image_review(iid: int):
+    return review.read(iid)
+
+
+@app.get("/api/projects/{pid}/review-summary")
+def review_summary(pid: int):
+    return review.summary(pid)
+
+
+@app.put("/api/projects/{pid}/auto-train")
+def auto_train(pid: int, body: dict):
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(400, "enabled는 참/거짓이어야 합니다")
+    with closing(get_db()) as conn, conn:
+        if not conn.execute("UPDATE projects SET auto_train=? WHERE id=?", (enabled, pid)).rowcount:
+            raise HTTPException(404, "프로젝트 없음")
+    return {"enabled": enabled}
+
+
+@app.get("/api/projects/{pid}/review-comparison")
+def review_comparison(pid: int):
+    return review.comparison(pid)
+
+
 @app.put("/api/images/{iid}/status")
 def set_image_status(iid: int, body: dict):
     status = _valid_status(body.get("status"))
-    conn = get_db()
-    cur = conn.execute("UPDATE images SET status=? WHERE id=?", (status, iid))
-    conn.commit()
-    row = conn.execute("SELECT project_id FROM images WHERE id=?", (iid,)).fetchone()
-    conn.close()
-    if cur.rowcount == 0:
-        raise HTTPException(404, "이미지 없음")
+    measured = body.get("review") is not None
+    if measured and status not in ("approved", "rejected"):
+        raise HTTPException(400, "승인·거부 시에만 검수를 완료합니다")
+    with closing(get_db()) as conn, conn:
+        row = conn.execute("UPDATE images SET status=?,review_source=? WHERE id=? "
+                           "RETURNING project_id", (status, "manual" if measured else None, iid)).fetchone()
+        if not row:
+            raise HTTPException(404, "이미지 없음")
+        if measured:
+            annotations = [row_to_dict(a) for a in conn.execute(
+                "SELECT * FROM annotations WHERE image_id=? ORDER BY id", (iid,))]
+            review.save(conn, iid, body["review"], annotations)
+            conn.execute("UPDATE image_reviews SET completed_at=strftime('%Y-%m-%d %H:%M:%f','now') "
+                         "WHERE image_id=?", (iid,))
+        else:
+            conn.execute("UPDATE image_reviews SET completed_at=NULL WHERE image_id=?", (iid,))
+        exemplar = review.reference(conn, iid) if measured and status == "approved" else None
     # 승인 누적 시 자동 파인튜닝 트리거 (조건 미달이면 no-op)
     trained = None
     if status == "approved" and row:
         trained = train.maybe_start_training(row["project_id"], debounce=True)
-    return {"ok": True, "train": trained}
+    return {"ok": True, "train": trained, "exemplar": exemplar}
 
 
 # ---------- 어노테이션 ----------
@@ -500,16 +540,25 @@ def replace_annotations(iid: int, body: dict):
                     "confidence, parent_annotation_id, source, meta) VALUES (?,?,?,?,?,?,?,?)",
                     (iid, *values, meta_json))
                 saved_ids.append(cur.lastrowid)
+            if "review" in body:
+                key = a.get("review_key") or f"db-{saved_ids[-1]}"
+                if not isinstance(key, str):
+                    raise HTTPException(400, "잘못된 검수 박스 식별자")
+                conn.execute("UPDATE annotations SET review_key=? WHERE id=?", (key, saved_ids[-1]))
 
         removed = set(existing) - set(saved_ids)
         if removed:
             marks = ",".join("?" * len(removed))
             conn.execute(f"DELETE FROM annotations WHERE id IN ({marks})", tuple(removed))
-        conn.commit()
         rows = []
         for aid in saved_ids:
             rows.append(row_to_dict(conn.execute(
                 "SELECT * FROM annotations WHERE id=?", (aid,)).fetchone()))
+        if "review" in body:
+            review.save(conn, iid, body["review"], rows)
+        else:
+            conn.execute("DELETE FROM image_reviews WHERE image_id=?", (iid,))
+        conn.commit()
         return {"ok": True, "annotations": rows}
     except Exception:
         conn.rollback()
@@ -705,7 +754,7 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
     fixed_engine = ("auto" if has_student else
                     None if ml.sam3_available() else "foundation")
     settled_engine = "routed" if class_routes else "sam3"
-    seeded = 0 if fixed_engine else foundation.audited_both(conn, pid)
+    seeded = 0 if fixed_engine else learned_profile["comparison_images"]
     both_runs = 0
 
     def _engine_plan(both: int) -> dict:
@@ -719,14 +768,14 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
             image = Image.open(_image_path(iid)).convert("RGB")
             engine_mode = fixed_engine or ensemble.batch_engine(
                 n - 1, settled_engine, seeded)
-            both_runs += engine_mode == "ensemble"
             dets, used_engine = _detect_auto(
                 pid, image, ontology, engine=engine_mode,
                 profile=profile, candidate_conf=candidate_conf,
                 class_routes=class_routes if engine_mode == "routed" else None)
             # 사람이 후보를 삭제하거나 박스를 고쳐도 원본 예측은 감사 테이블에
             # 남는다. 승인이 끝난 표본부터 다음 배치의 클래스별 경로에 반영된다.
-            foundation.replace_audit(conn, pid, iid, dets, used_engine)
+            foundation.replace_audit(conn, pid, iid, dets, used_engine, ontology)
+            both_runs += used_engine.startswith("ensemble(")
             raw_agreement = ensemble.agreement_counts(dets)
             for key, value in raw_agreement.items():
                 agreement_totals[key] += value
@@ -761,7 +810,8 @@ def _run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool
                     parent_ids[i] = cur.lastrowid
             # 명시 재실행으로 승인 이미지를 골랐더라도 새 모델 초안을 승인 상태로
             # 남기면 학습 정답으로 즉시 오염된다. 처리한 이미지는 항상 다시 검수한다.
-            conn.execute("UPDATE images SET status='prelabeled' WHERE id=?", (iid,))
+            conn.execute("DELETE FROM image_reviews WHERE image_id=?", (iid,))
+            conn.execute("UPDATE images SET status='prelabeled',review_source=NULL WHERE id=?", (iid,))
             conn.commit()
             found += detected_count
             hit += 1 if detected_count else 0
@@ -923,6 +973,151 @@ def prompt_lab(pid: int, body: dict):
 
 
 # ---------- 시각 예시 검출 ----------
+
+@app.post("/api/projects/{pid}/images/{iid}/prepare")
+def prepare_next(pid: int, iid: int, engine: str):
+    if engine not in ("shape", "dinov3"):
+        raise HTTPException(400, "지원하지 않는 준비 방식입니다")
+    with closing(get_db()) as conn:
+        row = conn.execute("SELECT * FROM images WHERE project_id=? AND id=?", (pid, iid)).fetchone()
+    if not row:
+        raise HTTPException(404, "사진 없음")
+    if (row["status"] not in ("unlabeled", "prelabeled") or not review.eligible_image(row)
+            or (engine == "dinov3" and not dinov3.available())):
+        return {"ready": False}
+    try:
+        return {"ready": lookahead.prepare(pid, iid, _row_image_path(row), engine)}
+    except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
+        return {"ready": False}
+
+
+@app.get("/api/images/{iid}/transfer")
+def transfer(iid: int, reference_id: int | None = None, mode: str = "auto", prefetch: bool = False,
+             recheck: bool = False):
+    """프로젝트 누적 또는 기존 단일 예시. 수락 전에는 저장하지 않는다."""
+    with ml.measure_loads() as loads:
+        result = _transfer(iid, reference_id, mode, prefetch, recheck)
+    return {**result, "model_load_ms": loads}
+
+
+def _transfer(iid: int, reference_id: int | None, mode: str, prefetch: bool, recheck: bool):
+    personalized = mode in ("adaptive", "feedback", "contrast")
+    if mode not in ("auto", "shape", "single", "shape_one", "dinov3") and not personalized:
+        raise HTTPException(400, "지원하지 않는 예시 검색 방식입니다")
+    if personalized and reference_id is not None:
+        raise HTTPException(400, "프로젝트 맞춤은 단일 예시를 지정할 수 없습니다")
+    if mode == "dinov3" and reference_id is not None:
+        raise HTTPException(400, "DINOv3는 프로젝트 누적 예시로만 검색합니다")
+
+    def inputs(conn):
+        target = conn.execute("SELECT * FROM images WHERE id=?", (iid,)).fetchone()
+        if not target:
+            raise HTTPException(404, "이미지 없음")
+        if (reference_id == iid or target["status"] not in ("unlabeled", "prelabeled")
+                or not review.eligible_image(target)):
+            raise HTTPException(409, "검수 전인 다른 학습용 사진에서만 검색할 수 있습니다")
+        prompts = {}
+        accepted = {}
+        if personalized:
+            ontology = conn.execute("SELECT ontology FROM projects WHERE id=?",
+                                    (target["project_id"],)).fetchone()[0]
+            prompts = {c["name"]: c.get("prompt") or c["name"] for c in json.loads(ontology)}
+            size = examples.MAX_IMAGES + adaptive.WINDOW
+            groups = review.project_examples(conn, target["project_id"], size, size*examples.MAX_BOXES)
+            accepted = {row["id"]: review.accepted_for_scoring(conn, row, prompts)
+                        for row, _ in groups[:adaptive.WINDOW]}
+        elif reference_id is not None:
+            source = conn.execute("SELECT * FROM images WHERE id=? AND project_id=?",
+                                  (reference_id, target["project_id"])).fetchone()
+            example = review.reference(conn, reference_id) if source else None
+            if not example:
+                raise HTTPException(409, "사용할 수 있는 승인 예시가 없습니다")
+            groups = [(source, [example])]
+        else:
+            limit = {"single": (1, 1), "shape_one": (1, examples.MAX_BOXES)}.get(
+                mode, (examples.MAX_IMAGES, examples.MAX_BOXES))
+            groups = review.project_examples(conn, target["project_id"], *limit)
+        evidence = None
+        if mode == "contrast":
+            evidence = tuple([(_row_image_path(row), boxes) for row, boxes in items]
+                             for items in review.contrast_examples(conn, target["project_id"], prompts))
+        return (_row_image_path(target), [(_row_image_path(row), boxes) for row, boxes in groups],
+                target["project_id"], prompts, accepted,
+                feedback.history(conn, target["project_id"], prompts, mode) if mode in ("feedback", "contrast") else [],
+                evidence)
+
+    with closing(get_db()) as conn:
+        path, groups, pid, prompts, accepted, outcomes, evidence = inputs(conn)
+    routing = None
+    if not groups:
+        return {"examples": [], "detections": [], "missing": 0, "images": 0}
+    hit = None
+
+    def take(engine):
+        nonlocal hit
+        value = lookahead.take(pid, iid, path, engine)
+        if value is not None:
+            hit = engine
+        return value
+
+    options = {}
+    if prefetch:
+        readers = {"shape": lambda: take("shape"), "dinov3": lambda: take("dinov3")}
+        options["prepared"] = readers if personalized else readers.get(mode, readers["shape"])
+    if mode in ("feedback", "contrast"):
+        available = {"shape", "base"}
+        if dinov3.available():
+            available.add("dino")
+        if adaptive.example_sam.available():
+            available.update(("text", "refine"))
+        options["policy"] = feedback.decide(outcomes, prompts, available, recheck)
+    try:
+        with Image.open(path) as image:
+            target = image.convert("RGB")
+        single = reference_id is not None or mode == "single"
+        if single:
+            ref_path, (example,) = groups[0]
+            with Image.open(ref_path) as raw:
+                dets = ml.transfer_boxes(raw.convert("RGB"), target, example)
+            used, missing = [{**example, "engine": "yoloe"}], 0
+        elif personalized:
+            dets, used, missing, routing = adaptive.search(target, groups, prompts, pid, accepted, **options)
+            routing["context"] = feedback.context(prompts)
+            if mode == "contrast" and not dets:
+                report = dict(positives=0, negatives=0, suppressed=0)
+                routing["contrast"] = report
+                sources = review.limit_examples(groups[:examples.MAX_IMAGES], examples.MAX_BOXES)
+                try:
+                    extra_dets, extra, lost = dinov3.search(
+                        target, sources, prepared=readers["dinov3"] if prefetch else None,
+                        evidence=evidence, report=report)
+                    dets = examples.merge(extra_dets, [])[:5]
+                    used.extend(extra)
+                    missing = max(missing, lost)
+                except Exception:
+                    routing["failed"] = sorted(set(routing["failed"]) | {"DINOv3"})
+        elif mode == "dinov3":
+            dets, used, missing = dinov3.search(target, groups, **options)
+        else:
+            dets, used, missing = examples.search(target, groups, mode, **options)
+    except ml.ModelsDisabled as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(422, "예시 또는 대상 사진을 열지 못했습니다") from exc
+    except Exception as exc:
+        if mode == "dinov3":
+            raise HTTPException(503, "DINOv3 검색 실패 · 가중치와 timm 설치 버전을 확인하세요") from exc
+        raise HTTPException(503, "예시 검색 실패 · YOLOE 가중치와 설치 버전을 확인하세요") from exc
+    with closing(get_db()) as conn:
+        if inputs(conn) != (path, groups, pid, prompts, accepted, outcomes, evidence):
+            raise HTTPException(409, "검색 중 예시가 변경됐습니다")
+        labels = [row_to_dict(a) for a in conn.execute(
+            "SELECT class_name,bbox FROM annotations WHERE image_id=?", (iid,))]
+    fresh = examples.merge(dets, labels)
+    return {"example": used[0] if used else None, "examples": used, "prefetch_hit": hit,
+            "images": min(len(groups), examples.MAX_IMAGES), "missing": missing, "routing": routing,
+            "detections": fresh[:5] if single else fresh}
+
 
 @app.post("/api/images/{iid}/exemplar")
 def exemplar(iid: int, body: dict):
@@ -1388,6 +1583,11 @@ def auto_approve(pid: int, body: dict):
         ok = True
         skip_kind = None
         for a in anns:
+            # 예시 후보 한 개를 수락한 것과 사진 전체를 확인한 것은 다르다.
+            if (a.get("meta") or {}).get("engine") in review.TRANSFER_ENGINES:
+                ok = False
+                skip_kind = "unsafe"
+                break
             if a["source"] != "model":
                 continue
             meta = a.get("meta") or {}
@@ -1419,7 +1619,7 @@ def auto_approve(pid: int, body: dict):
             skipped_lowconf += 1
 
     if not dry and targets:
-        conn.executemany("UPDATE images SET status='approved' WHERE id=?",
+        conn.executemany("UPDATE images SET status='approved',review_source='auto' WHERE id=?",
                          [(i,) for i in targets])
         conn.commit()
     total = len(rows)
@@ -1462,7 +1662,7 @@ def bulk_status(body: dict):
     if len(rows) != len(ids) or len({r["project_id"] for r in rows}) != 1:
         conn.close()
         raise HTTPException(400, "이미지는 모두 존재하며 같은 프로젝트 소속이어야 합니다")
-    conn.executemany("UPDATE images SET status=? WHERE id=?",
+    conn.executemany("UPDATE images SET status=?,review_source='bulk' WHERE id=?",
                      [(status, i) for i in ids])
     conn.commit()
     pid = rows[0]["project_id"]
@@ -1669,7 +1869,8 @@ def acceptance_result(pid: int, body: dict):
     if v["accepted"] and body.get("apply", True):
         # 검사한 로트의 정확한 id만 승인한다. 해시 확인 직후 새 항목이 들어와도
         # 그 항목은 다음 검수 대상으로 남아야 한다.
-        conn.executemany("UPDATE images SET status='approved' WHERE id=?", [(i,) for i in ids])
+        conn.executemany("UPDATE images SET status='approved',review_source='sample' WHERE id=?",
+                         [(i,) for i in ids])
         n = len(ids)
         conn.commit()
         v["approved_images"] = n

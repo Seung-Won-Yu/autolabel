@@ -7,12 +7,14 @@ SAM3와 Grounding DINO를 무조건 오래 함께 돌리는 대신, 처음 몇 �
 import json
 from collections import defaultdict
 
-from server import ensemble, ml, tiling
+from server import ensemble, ml, parts, tiling
 
 MATCH_IOU = 0.50
 MIN_REVIEWED_IMAGES = 3
 MIN_CLASS_INSTANCES = 2
 MISSING_BOX_COST = 3
+MIN_SAVING = 2
+MIN_SAVING_RATIO = 0.20
 
 
 def _mark_source(detections: list[dict], engine: str) -> list[dict]:
@@ -59,7 +61,7 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
                 if routes.get(item.get("name"), "ensemble") != "gdino"]
     gdino_onto = [item for item in ontology
                   if routes.get(item.get("name"), "ensemble") != "sam3"]
-    routed = bool(class_routes)
+    routed = len(sam_onto) != len(ontology) or len(gdino_onto) != len(ontology)
 
     sam3_dets = gdino_dets = None
     sam3_error = gdino_error = None
@@ -77,6 +79,10 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
 
     # 클래스별 단일 엔진 경로가 선택된 뒤 그 엔진만 장애 나면 해당 클래스가
     # 조용히 사라져서는 안 된다. 살아 있는 반대 엔진으로 선택 클래스만 보충한다.
+    if routed and sam3_error is not None and not gdino_onto:
+        return detect(image, ontology, engine="gdino")
+    if routed and gdino_error is not None and not sam_onto:
+        return _mark_source(ml.detect_sam3(image, ontology), "sam3"), "sam3(gdino 실패)"
     if routed and sam3_error is not None and gdino_dets is not None:
         fallback = [item for item in ontology if routes.get(item.get("name")) == "sam3"]
         if fallback:
@@ -89,16 +95,21 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
             sam3_dets.extend(ml.detect_sam3(image, fallback))
 
     if sam3_dets is not None and gdino_dets is not None:
-        dets = ensemble.fuse_foundation_detections(sam3_dets, gdino_dets)
+        # 다른 모델에 아예 묻지 않은 종류는 '단독 검출'이 아니다.
+        sam_only = {c["name"] for c in sam_onto} - {c["name"] for c in gdino_onto}
+        gdino_only = {c["name"] for c in gdino_onto} - {c["name"] for c in sam_onto}
+        dets = ensemble.fuse_foundation_detections(
+            [d for d in sam3_dets if d["class_name"] not in sam_only],
+            [d for d in gdino_dets if d["class_name"] not in gdino_only])
+        dets.extend(_mark_source([d for d in sam3_dets if d["class_name"] in sam_only], "sam3"))
+        dets.extend(_mark_source([d for d in gdino_dets if d["class_name"] in gdino_only], "gdino"))
         prefix = "routed" if routed else "ensemble"
         used = f"{prefix}(sam3+gdino)" + ("+tiled" if use_tiles else "")
     elif sam3_dets is not None:
-        dets = (_mark_source(sam3_dets, "sam3") if routed
-                else ensemble.fuse_foundation_detections(sam3_dets, []))
+        dets = _mark_source(sam3_dets, "sam3")
         used = ("routed(sam3)" if routed else "sam3(gdino 실패)")
     elif gdino_dets is not None:
-        dets = (_mark_source(gdino_dets, "gdino") if routed
-                else ensemble.fuse_foundation_detections([], gdino_dets))
+        dets = _mark_source(gdino_dets, "gdino")
         used = ("routed(gdino)" if routed else "foundation(sam3 실패)")
         if use_tiles:
             used += "+tiled"
@@ -108,16 +119,36 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
     return dets, used
 
 
-def audited_both(conn, project_id: int) -> int:
+def _direct_classes(ontology):
+    valid = [c for c in ontology if c.get("name")]
+    parents, _ = parts.parse_ontology(valid)
+    return parents or valid
+
+
+def _comparison_key(ontology):
+    # 프롬프트 순서도 추론에 영향을 준다. 색상·승인 기준은 비교 대상이 아니다.
+    return json.dumps([[c["name"], c.get("prompt") or c["name"], c.get("threshold", 0.35)]
+                       for c in _direct_classes(ontology)], ensure_ascii=False)
+
+
+def _project_ontology(conn, project_id):
+    row = conn.execute("SELECT ontology FROM projects WHERE id=?", (project_id,)).fetchone()
+    return json.loads(row["ontology"])
+
+
+def audited_both(conn, project_id: int, ontology=None) -> int:
     """양쪽 엔진을 다 돌려둔 이미지 수 — 배치 시작 시 seed 예산 계산에 쓴다.
 
     build_profile의 reviewed_images와 다르다. 저쪽은 '승인까지 끝나 근거가 된'
     표본이고, 이쪽은 '승인 여부와 무관하게 비교 자료가 준비된' 표본이다.
     seed는 자료를 만드는 단계라 승인을 기다리지 않는다.
     """
+    if ontology is None:
+        ontology = _project_ontology(conn, project_id)
     return conn.execute(
         "SELECT COUNT(*) c FROM foundation_audits "
-        "WHERE project_id=? AND sam3_ran=1 AND gdino_ran=1", (project_id,)).fetchone()["c"]
+        "WHERE project_id=? AND comparison_key=?",
+        (project_id, _comparison_key(ontology))).fetchone()["c"]
 
 
 def _ran_engines(used_engine: str) -> set[str]:
@@ -156,18 +187,25 @@ def raw_candidates(detections: list[dict]) -> list[dict]:
 
 
 def replace_audit(conn, project_id: int, image_id: int, detections: list[dict],
-                  used_engine: str) -> bool:
+                  used_engine: str, ontology=None) -> bool:
     """이미지의 최신 파운데이션 원본 후보를 같은 트랜잭션에 저장한다."""
     ran = _ran_engines(used_engine)
     if not ran:  # 학생 모델 결과는 파운데이션 비교 표본이 아니다
         return False
+    # routed(sam3+gdino)도 두 엔진을 쓰지만 서로 다른 종류를 봤을 수 있다.
+    # 전체 클래스를 양쪽에 요청해 성공한 비교 배치만 선택 근거로 쓴다.
+    comparison_key = None
+    if used_engine.startswith("ensemble("):
+        if ontology is None:
+            ontology = _project_ontology(conn, project_id)
+        comparison_key = _comparison_key(ontology)
     conn.execute("DELETE FROM foundation_candidates WHERE image_id=?", (image_id,))
     conn.execute(
-        "INSERT INTO foundation_audits (image_id,project_id,sam3_ran,gdino_ran) "
-        "VALUES (?,?,?,?) ON CONFLICT(image_id) DO UPDATE SET "
+        "INSERT INTO foundation_audits (image_id,project_id,sam3_ran,gdino_ran,comparison_key) "
+        "VALUES (?,?,?,?,?) ON CONFLICT(image_id) DO UPDATE SET "
         "project_id=excluded.project_id,sam3_ran=excluded.sam3_ran,"
-        "gdino_ran=excluded.gdino_ran,created_at=datetime('now')",
-        (image_id, project_id, int("sam3" in ran), int("gdino" in ran)))
+        "gdino_ran=excluded.gdino_ran,comparison_key=excluded.comparison_key,created_at=datetime('now')",
+        (image_id, project_id, int("sam3" in ran), int("gdino" in ran), comparison_key))
     for item in raw_candidates(detections):
         conn.execute(
             "INSERT INTO foundation_candidates "
@@ -197,6 +235,10 @@ def _score(image_ids: list[int], truths: dict[int, list[dict]],
         tp += len(used_pred)
         fp += len(pred) - len(used_pred)
         fn += len(gt) - len(used_gt)
+    return _metrics(tp, fp, fn)
+
+
+def _metrics(tp, fp, fn):
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
@@ -219,15 +261,16 @@ def _selection(reviewed_images: int, support: int, scores: dict[str, dict]) -> s
     worse = max(sam_cost, gdino_cost, 1)
     # 작은 표본의 1건 차이로 경로를 고정하지 않는다. 2건 이상이면서 검수 비용
     # 20% 이상 절감되는 경우만 단일 엔진을 선택한다.
-    return best if saving >= 2 and saving / worse >= 0.20 else "ensemble"
+    return best if saving >= MIN_SAVING and saving / worse >= MIN_SAVING_RATIO else "ensemble"
 
 
 def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
     """양쪽 엔진을 실행했고 사람이 승인한 이미지로 클래스별 성능을 계산한다."""
     audited = conn.execute(
         "SELECT a.image_id FROM foundation_audits a JOIN images i ON i.id=a.image_id "
-        "WHERE a.project_id=? AND a.sam3_ran=1 AND a.gdino_ran=1 "
-        "AND i.status='approved' ORDER BY a.image_id", (project_id,)).fetchall()
+        "WHERE a.project_id=? AND a.comparison_key=? "
+        "AND i.status='approved' ORDER BY a.image_id",
+        (project_id, _comparison_key(ontology))).fetchall()
     image_ids = [row["image_id"] for row in audited]
     truths: dict[str, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
     candidates: dict[str, dict[str, dict[int, list[dict]]]] = defaultdict(
@@ -246,7 +289,7 @@ def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
                 {"bbox": json.loads(row["bbox"])})
 
     classes = []
-    for item in ontology:
+    for item in _direct_classes(ontology):
         name = item.get("name")
         if not name:
             continue
@@ -265,8 +308,20 @@ def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
     status = "ready" if classes and decided == len(classes) else ("partial" if decided else "learning")
     routes = {c["name"]: c["selection"] for c in classes
               if c["selection"] != "comparing"}
+    totals = {
+        engine: _metrics(*(sum(c[engine][key] for c in classes) for key in ("tp", "fp", "fn")))
+        for engine in ("sam3", "gdino")
+    }
     return {
         "status": status,
+        "totals": totals,
+        "comparison_images": audited_both(conn, project_id, ontology),
+        "seed_target": ensemble.SEED_IMAGES,
+        "required_instances": MIN_CLASS_INSTANCES,
+        "match_iou": MATCH_IOU,
+        "missing_box_cost": MISSING_BOX_COST,
+        "min_saving": MIN_SAVING,
+        "min_saving_ratio": MIN_SAVING_RATIO,
         "reviewed_images": len(image_ids),
         "required_images": MIN_REVIEWED_IMAGES,
         "remaining_images": max(0, MIN_REVIEWED_IMAGES - len(image_ids)),

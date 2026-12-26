@@ -18,6 +18,7 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
     // vite는 localhost(::1)에만 바인딩한다 — 127.0.0.1로는 붙지 않는다
     baseURL: 'http://localhost:5273',
     viewport: { width: 1440, height: 900 },
