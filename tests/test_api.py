@@ -898,6 +898,52 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
     assert plan["seeded_before"] == ensemble.SEED_IMAGES
 
 
+def test_comparison_photos_show_one_model_and_keep_both_records(
+        client, make_image, tmp_path, monkeypatch):
+    """비교하려고 돌린 두 번째 모델의 후보는 초안에 섞지 않고 기록만 남긴다."""
+    from PIL import Image
+
+    from server import drafts, foundation
+    from server.db import get_db
+
+    ontology = [{"name": "dog", "prompt": "dog"}, {"name": "dog.tail", "prompt": "tail"}]
+    pid = _project(client, "one-model-drafts", ontology)
+    with open(make_image(tmp_path / "one-model", "a.jpg"), "rb") as f:
+        iid = client.post(f"/api/projects/{pid}/images",
+                          files=[("files", ("a.jpg", f, "image/jpeg"))]).json()["saved"][0]
+
+    def box(x, conf):
+        return {"class_name": "dog", "bbox": [x, 5, 20, 20], "confidence": conf}
+
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.tiling, "should_tile", lambda _image: False)
+    monkeypatch.setattr(drafts.ml, "detect_sam3", lambda *_: [box(5, .9)])
+    monkeypatch.setattr(drafts.ml, "detect", lambda *_: [box(6, .8), box(60, .95)])
+    # 부위는 부모마다 하나씩 나온다. 걸러낸 부모의 부위가 다른 개에 붙으면 안 된다.
+    monkeypatch.setattr(drafts.parts, "detect_with_parts", lambda _image, _onto, parents: [
+        {"class_name": "dog.tail", "bbox": [p["bbox"][0], 0, 3, 3], "confidence": .5,
+         "_parent_index": i} for i, p in enumerate(parents)])
+    drafts.run_batch(pid, [iid], ontology, False)
+
+    dog, tail = client.get(f"/api/images/{iid}/annotations").json()
+    assert (dog["class_name"], dog["bbox"][0]) == ("dog", 5)
+    assert (tail["class_name"], tail["parent_annotation_id"]) == ("dog.tail", dog["id"])
+    job = client.get(f"/api/projects/{pid}/autolabel/status").json()
+    assert job["engine_plan"]["both_engine_images"] == 1
+    assert "초안에 넣지 않고 비교에만" in job["advice"]
+    conn = get_db()
+    kept = [r["engine"] for r in conn.execute(
+        "SELECT engine FROM foundation_candidates WHERE image_id=? ORDER BY engine", (iid,))]
+    conn.close()
+    assert kept == ["gdino", "gdino", "sam3"]
+
+    # 미리보기 한 장은 비교 기록에 쓰지 않으므로 두 번째 모델을 돌리지 않는다.
+    monkeypatch.setattr(drafts.ml, "detect", lambda *_: pytest.fail("비교 모델을 돌렸다"))
+    _dets, used = drafts.detect_auto(pid, Image.new("RGB", (100, 100)), ontology)
+    assert used.startswith("sam3(")
+    assert foundation.settled_engine({"dog": "gdino"}) == "routed"
+
+
 def test_sam3_only_batch_skips_other_engines_and_reports_fallback(
         client, make_image, tmp_path, monkeypatch):
     """'초안은 SAM 3만 사용'은 교차 검출도 전용 모델도 돌리지 않는다."""
@@ -1386,7 +1432,7 @@ def test_batch_verdict_prioritizes_low_agreement_candidates():
     assert v["verdict"] == "partial"
     assert "합의가 2/12개로 낮음" in v["advice"]
     # 왜 10장 중 4장만 두 엔진을 돌렸는지 숨기지 않고 예산으로 설명한다
-    assert "10장 중 4장을 두 엔진으로 교차 검출" in v["advice"]
+    assert "10장 중 4장은 비교용으로 두 모델을 모두" in v["advice"]
     assert v["agreement_counts"]["gdino_only"] == 4
     assert "검출률만으로" in v["advice"]
 

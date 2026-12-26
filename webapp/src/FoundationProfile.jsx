@@ -3,7 +3,7 @@ import { api } from './api'
 import './foundationProfile.css'
 
 const engines = { sam3: 'SAM 3', gdino: 'Grounding DINO' }
-const choices = { ...engines, ensemble: '두 모델 병행', comparing: '표본 부족' }
+const choices = { ...engines, ensemble: '둘 다', comparing: '표본 부족' }
 
 function scoreText(value, denominator) {
   return denominator ? (value * 100).toFixed(1) + '%' : '—'
@@ -11,11 +11,10 @@ function scoreText(value, denominator) {
 
 function summary(profile, hasStudent) {
   if (hasStudent) return '현재 전용 모델이 우선입니다. 이전 기반 모델의 검수 결과만 표시합니다.'
-  if (!profile.comparison_images) return '두 모델로 전체 오토라벨을 실행하고 결과를 승인하면 비교가 시작됩니다.'
+  if (!profile.comparison_images) return '초안은 SAM 3로 만듭니다. 전체 오토라벨을 실행하면 일부 사진에서 Grounding DINO도 함께 돌려 비교합니다.'
   if (profile.remaining_images) return `비교한 사진 중 ${profile.remaining_images}장을 더 승인하면 종류별 추천을 확인할 수 있습니다.`
   if (profile.status === 'learning') return `종류별로 승인 박스 ${profile.required_instances}개 이상이 필요합니다.`
-  if (profile.comparison_images < profile.seed_target) return `우선 ${profile.seed_target}장까지 두 모델을 비교한 후 종류별 추천을 적용합니다.`
-  return '다음 배치부터 종류별로 모델을 고릅니다. 표본이 부족하면 두 모델을 유지합니다.'
+  return '다음 전체 오토라벨부터 아래 추천을 종류별로 적용합니다. 표본이 부족한 종류는 SAM 3를 씁니다.'
 }
 
 function Comparison({ profile, hasStudent }) {
@@ -31,7 +30,7 @@ function Comparison({ profile, hasStudent }) {
         <>
           <table className="fp-scores">
             <caption>승인 라벨과 모델 초안 비교</caption>
-            <thead><tr><th scope="col">검수 지표</th><th scope="col">SAM 3</th><th scope="col">Grounding DINO</th></tr></thead>
+            <thead><tr><th scope="col">검수 지표</th><th scope="col">SAM 3</th><th scope="col">Grounding DINO</th><th scope="col">둘 다</th></tr></thead>
             <tbody>
               {[
                 ['일치', s => s.tp], ['오탐', s => s.fp], ['누락', s => s.fn],
@@ -40,7 +39,7 @@ function Comparison({ profile, hasStudent }) {
                 ['검수 부담 점수', s => s.review_cost],
               ].map(([label, get]) => (
                 <tr key={label}><th scope="row">{label}</th>
-                  <td>{get(totals.sam3)}</td><td>{get(totals.gdino)}</td>
+                  <td>{get(totals.sam3)}</td><td>{get(totals.gdino)}</td><td>{get(totals.ensemble)}</td>
                 </tr>
               ))}
             </tbody>
@@ -50,18 +49,19 @@ function Comparison({ profile, hasStudent }) {
           <table className="fp-scores">
             <caption>종류별 검수 부담과 추천</caption>
             <thead><tr><th scope="col">종류</th><th scope="col">승인</th>
-              <th scope="col">SAM 3</th><th scope="col">DINO</th><th scope="col">추천</th></tr></thead>
+              <th scope="col">SAM 3</th><th scope="col">DINO</th><th scope="col">둘 다</th><th scope="col">추천</th></tr></thead>
             <tbody>
               {classes.map(c => (
                 <tr key={c.name}><th scope="row">{c.name}</th><td>{c.support}</td>
-                  <td>{c.sam3.review_cost}</td><td>{c.gdino.review_cost}</td>
+                  <td>{c.sam3.review_cost}</td><td>{c.gdino.review_cost}</td><td>{c.ensemble.review_cost}</td>
                   <td className={c.selection !== 'comparing' ? 'fp-choice' : ''}>{choices[c.selection]}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="fp-note">비교 승인 {profile.required_images}장 이상, 해당 종류의 승인 박스 {profile.required_instances}개 이상에서 두 점수의 차이가
-            {' '}{profile.min_saving}점 이상이고 높은 점수의 {Math.round(profile.min_saving_ratio * 100)}% 이상이면 한 모델을 추천합니다. 그 외에는 두 모델을 병행합니다.</p>
+          <p className="fp-note">비교 승인 {profile.required_images}장 이상, 해당 종류의 승인 박스 {profile.required_instances}개 이상에서 검수 부담이 SAM 3보다
+            {' '}{profile.min_saving}점 이상, {Math.round(profile.min_saving_ratio * 100)}% 이상 낮은 방식이 있으면 바꿉니다. 그 외에는 SAM 3를 씁니다.
+            Grounding DINO만 찾은 박스는 화면에 보이지 않으므로, 사진에서 빠진 물체는 직접 그려야 비교가 정확합니다.</p>
         </>
       )}
       <details className="fp-note">

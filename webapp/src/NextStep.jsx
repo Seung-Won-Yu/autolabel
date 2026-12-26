@@ -42,10 +42,10 @@ export function NextStep({ project, images, trainInfo, job, sam3Only, onAutolabe
       <div className="ns-desc">{step.desc}</div>
       {job?.status === 'completed' && job.engine_plan?.both_engine_images > 0 && (
         <div className={`engine-plan-result ${job.engine_plan.mode}`}>
-          <b>두 엔진 교차 검출 {job.engine_plan.both_engine_images}장</b>
+          <b>비교용으로 두 모델을 돌린 사진 {job.engine_plan.both_engine_images}장</b>
           <span>{job.engine_plan.seeded_before < job.engine_plan.seed_target
-            ? `비교 표본 ${job.engine_plan.seed_target}장을 채우는 중입니다. 승인하면 클래스별 엔진 선택 근거가 됩니다.`
-            : `${job.engine_plan.explore_every}장마다 1장은 두 엔진을 다시 돌려 선택 근거를 갱신합니다.`}</span>
+            ? '초안에는 한 모델의 박스만 보입니다. 승인한 사진으로 종류마다 더 맞는 모델을 고릅니다.'
+            : `${job.engine_plan.explore_every}장마다 1장은 두 모델을 다시 돌려 선택 근거를 갱신합니다.`}</span>
         </div>
       )}
       {step.action && (

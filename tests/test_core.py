@@ -244,7 +244,7 @@ def test_recall_profile_uses_low_candidate_threshold_and_tta(monkeypatch):
     assert "recall(conf 0.1,TTA)" in engine
 
 
-def test_cold_start_runs_sam3_and_gdino_as_ensemble(monkeypatch):
+def test_comparison_photo_runs_sam3_and_gdino_as_ensemble(monkeypatch):
     from PIL import Image
 
     from server import drafts, tiling
@@ -258,13 +258,14 @@ def test_cold_start_runs_sam3_and_gdino_as_ensemble(monkeypatch):
         {"class_name": "defect", "bbox": [11, 11, 20, 20], "confidence": 0.6}])
 
     dets, engine = drafts.detect_auto(
-        1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}])
+        1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}],
+        engine="ensemble")
 
     assert engine == "ensemble(sam3+gdino)"
     assert agreement_counts(dets)["consensus"] == 1
 
 
-def test_cold_start_keeps_gdino_when_sam3_fails(monkeypatch):
+def test_comparison_photo_keeps_gdino_when_sam3_fails(monkeypatch):
     from PIL import Image
 
     from server import drafts, tiling
@@ -277,7 +278,8 @@ def test_cold_start_keeps_gdino_when_sam3_fails(monkeypatch):
         {"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.7}])
 
     dets, engine = drafts.detect_auto(
-        1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}])
+        1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}],
+        engine="ensemble")
 
     assert engine == "foundation(sam3 실패)"
     assert dets[0]["meta"]["foundation_engine"] == "gdino"
@@ -356,6 +358,40 @@ def test_reviewed_foundation_profile_selects_lower_work_engine(client):
     assert cls["selection"] == "sam3"
     assert cls["sam3"]["review_cost"] == 0
     assert cls["gdino"]["review_cost"] == 12  # FP 3 + 누락 3*3
+    assert cls["ensemble"]["review_cost"] == 3  # 합치면 DINO의 오탐을 떠안는다
+
+
+def test_base_engine_changes_only_for_a_clear_saving():
+    from server.foundation import _selection
+
+    def pick(sam3, gdino, both, reviewed=3, support=2):
+        costs = dict(sam3=sam3, gdino=gdino, ensemble=both)
+        return _selection(reviewed, support, {k: {"review_cost": v} for k, v in costs.items()})
+
+    assert pick(12, 0, 3) == "gdino"
+    assert pick(12, 12, 3) == "ensemble"  # 서로 다른 물체를 찾으면 합치는 쪽이 낫다
+    assert pick(10, 9, 9) == "sam3"       # 1건 차이
+    assert pick(100, 85, 90) == "sam3"    # 20% 미만
+    assert pick(5, 5, 5) == "sam3"
+    assert pick(12, 0, 0, reviewed=2) == pick(12, 0, 0, support=1) == "comparing"
+
+
+def test_shown_follows_the_chosen_model():
+    from server.foundation import shown
+
+    def fused():
+        return fuse_foundation_detections(
+            [{"class_name": "a", "bbox": [0, 0, 10, 10], "confidence": .9},
+             {"class_name": "a", "bbox": [50, 0, 10, 10], "confidence": .8}],
+            [{"class_name": "a", "bbox": [1, 0, 10, 10], "confidence": .7},
+             {"class_name": "a", "bbox": [90, 0, 10, 10], "confidence": .6}])
+
+    left = lambda routes: sorted(d["bbox"][0] for d in shown(fused(), routes))  # noqa: E731
+    assert left({}) == [0, 50]
+    assert left({"a": "gdino"}) == [1, 90]
+    assert left({"a": "ensemble"}) == [0, 50, 90]
+    alone = [{"class_name": "a", "bbox": [5, 0, 1, 1], "meta": {"foundation_engine": "gdino"}}]
+    assert shown(alone, {}) == alone  # SAM 3가 실패해 혼자 돌았으면 그대로 쓴다
 
 
 def test_only_current_full_comparisons_can_choose_a_route(client):
@@ -410,7 +446,12 @@ def test_routed_only_counts_disagreements_on_shared_classes(monkeypatch):
     image = Image.new("RGB", (100, 100))
     onto = [{"name": "a"}, {"name": "b"}, {"name": "c"}]
     result, engine = foundation.detect(image, onto, class_routes={"a": "sam3", "b": "gdino"})
+    # 아직 정하지 않은 c는 기본 모델인 SAM 3만 맡는다.
     assert engine == "routed(sam3+gdino)"
+    assert agreement_counts(result) == {"consensus": 0, "gdino_only": 0, "sam3_only": 0}
+    assert sorted(d["meta"]["foundation_engine"] for d in result) == ["gdino", "sam3", "sam3"]
+    result, _ = foundation.detect(
+        image, onto, class_routes={"a": "sam3", "b": "gdino", "c": "ensemble"})
     assert agreement_counts(result) == {"consensus": 1, "gdino_only": 0, "sam3_only": 0}
     assert len(foundation.raw_candidates(result)) == 4
     monkeypatch.setattr(foundation.ml, "detect_sam3",

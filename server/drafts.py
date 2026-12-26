@@ -47,7 +47,7 @@ def draft_engine(body: dict | None) -> str:
 def detect_auto(pid: int, image: Image.Image, ontology: list, engine: str = "auto",
                  profile: str = "balanced", candidate_conf: float = 0.10,
                  class_routes: dict[str, str] | None = None):
-    """엔진 라우팅: 활성 학생 모델 우선, 없으면 파운데이션(GDINO).
+    """엔진 라우팅: 활성 학생 모델 우선, 없으면 파운데이션.
 
     온톨로지에 '부모.자식' 표기가 있으면 part 캐스케이드까지 수행한다.
     반환: (검출, 사용 엔진)
@@ -78,6 +78,8 @@ def detect_auto(pid: int, image: Image.Image, ontology: list, engine: str = "aut
 
     # 파운데이션 추론·장애 폴백·클래스별 경로 선택은 한 모듈에서 관리한다.
     # main은 학생 모델/part/저장 파이프라인만 조정한다.
+    if engine == "auto":
+        engine = foundation.settled_engine(class_routes or {})
     onto_use = parent_onto or ontology
     dets, used = foundation.detect(
         image, onto_use, engine=engine, class_routes=class_routes)
@@ -110,13 +112,16 @@ def batch_verdict(job: dict, total: int, ontology: list[str] | None = None) -> d
     ensemble_total = sum(agreement.values())
     consensus = agreement.get("consensus", 0)
     solo = agreement.get("sam3_only", 0) + agreement.get("gdino_only", 0)
-    ensemble_advice = (f" 두 모델 합의 {consensus}개 · 단독 후보 {solo}개이며, "
-                       "단독 후보부터 검수하세요." if ensemble_total else "")
+    hidden = job.get("hidden", 0)
+    ensemble_advice = (f" 비교한 사진에서 두 모델이 함께 찾은 박스는 {consensus}개, "
+                       f"한 모델만 찾은 박스는 {solo}개입니다."
+                       + (f" 이 중 {hidden}개는 초안에 넣지 않고 비교에만 씁니다." if hidden else "")
+                       if ensemble_total else "")
     plan = diagnostics["engine_plan"]
     both = plan.get("both_engine_images", 0)
     # 왜 일부만 두 엔진을 돌렸는지 사용자에게 그대로 알린다 — 숨은 자동 전환이
     # 아니라 정해진 예산이라는 것이 읽혀야 한다.
-    plan_advice = (f" {total}장 중 {both}장을 두 엔진으로 교차 검출했습니다"
+    plan_advice = (f" {total}장 중 {both}장은 비교용으로 두 모델을 모두 돌렸습니다"
                    f"(앞 {plan.get('seed_target', 0)}장 + 이후 "
                    f"{plan.get('explore_every', 0)}장마다 1장)."
                    if both and both < total else "")
@@ -124,7 +129,10 @@ def batch_verdict(job: dict, total: int, ontology: list[str] | None = None) -> d
         return {"verdict": "empty", **diagnostics, "advice":
                 "한 장도 못 찾았습니다. 검출 프롬프트를 영어로 바꾸거나 "
                 "'프롬프트 실험'으로 후보를 비교해 보세요. 그래도 안 되면 직접 "
-                "몇 장 그린 뒤 전용 모델을 학습시키는 편이 빠릅니다."}
+                "몇 장 그린 뒤 전용 모델을 학습시키는 편이 빠릅니다."
+                + (f" 비교용으로 돌린 Grounding DINO는 {hidden}개를 찾았습니다. 직접 그려 "
+                   f"{foundation.MIN_REVIEWED_IMAGES}장을 승인하면 더 맞는 모델로 바꿉니다."
+                   if hidden else "")}
 
     # '무언가를 찾은 비율'은 정확도가 아니다. 실제 철강 표면 테스트에서는
     # 22/30장 검출로 종전 판정은 good이었지만, 정답과 클래스+IoU50가 맞은
@@ -174,7 +182,7 @@ def box_area_ratio(bbox: list[float], image: Image.Image) -> float:
 def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
                profile: str = "balanced", candidate_conf: float = 0.10,
                engine: str = "auto"):
-    found = hit = saved = suppressed = large_boxes = replaced = 0
+    found = hit = saved = suppressed = large_boxes = replaced = hidden = 0
     class_counts: dict[str, int] = {}
     agreement_totals = {"consensus": 0, "sam3_only": 0, "gdino_only": 0}
     has_student = train.active_model(pid) is not None
@@ -187,13 +195,13 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
     fixed_engine = ("sam3" if engine == "sam3" else
                     "auto" if has_student else
                     None if ml.sam3_available() else "foundation")
-    settled_engine = "routed" if class_routes else "sam3"
+    settled = foundation.settled_engine(class_routes)
     seeded = 0 if fixed_engine else learned_profile["comparison_images"]
     both_runs = 0
 
     def _engine_plan(both: int) -> dict:
         """이번 배치가 엔진을 어떻게 배분했는지 — UI가 그대로 보여준다."""
-        return {"mode": fixed_engine or settled_engine, "both_engine_images": both,
+        return {"mode": fixed_engine or settled, "both_engine_images": both,
                 "seeded_before": seeded, "seed_target": ensemble.SEED_IMAGES,
                 "explore_every": ensemble.EXPLORE_EVERY}
 
@@ -201,7 +209,7 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
         for n, iid in enumerate(image_ids, 1):
             image = Image.open(image_path(iid)).convert("RGB")
             engine_mode = fixed_engine or ensemble.batch_engine(
-                n - 1, settled_engine, seeded)
+                n - 1, settled, seeded)
             dets, used_engine = detect_auto(
                 pid, image, ontology, engine=engine_mode,
                 profile=profile, candidate_conf=candidate_conf,
@@ -214,6 +222,13 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
             raw_agreement = ensemble.agreement_counts(dets)
             for key, value in raw_agreement.items():
                 agreement_totals[key] += value
+            # 부위는 부모 박스를 따라간다. 걸러내면 순번이 밀리므로 부모를 직접 잇는다.
+            parents = {id(d): dets[d["_parent_index"]] for d in dets if "_parent_index" in d}
+            visible = foundation.shown(dets, class_routes)
+            alive = {id(d) for d in visible}
+            visible = [d for d in visible if id(d) not in parents or id(parents[id(d)]) in alive]
+            hidden += len(dets) - len(visible)
+            dets = visible
             detected_count = len(dets)
             # 재실행은 낡은 모델 초안만 교체한다. 사람이 직접 만들거나 고친
             # 같은 클래스 박스는 정답으로 보고, 겹치는 새 초안을 추가하지 않는다.
@@ -229,7 +244,7 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
             conn.execute(
                 "DELETE FROM annotations WHERE image_id=? AND source='model'", (iid,))
             # 부모 먼저 저장하고 그 id를 part에 연결 (계층 라벨)
-            parent_ids: dict[int, int] = {}
+            saved_ids: dict[int, int] = {}
             for i, d in enumerate(dets):
                 cur = conn.execute(
                     "INSERT INTO annotations (image_id, class_name, bbox, segmentation, "
@@ -237,12 +252,11 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
                     (iid, d["class_name"], json.dumps(d["bbox"]),
                      json.dumps(rles[i]) if i < len(rles) else None,
                      d["confidence"],
-                     parent_ids.get(d.get("_parent_index")) if "_parent_index" in d else None,
+                     saved_ids.get(id(parents.get(id(d)))),
                      "model",
                      json.dumps({**(d.get("meta") or {}), "engine": used_engine,
                                  "profile": profile, "ontology": ontology})))
-                if "_parent_index" not in d:
-                    parent_ids[i] = cur.lastrowid
+                saved_ids[id(d)] = cur.lastrowid
             # 명시 재실행으로 승인 이미지를 골랐더라도 새 모델 초안을 승인 상태로
             # 남기면 학습 정답으로 즉시 오염된다. 처리한 이미지는 항상 다시 검수한다.
             conn.execute("DELETE FROM image_reviews WHERE image_id=?", (iid,))
@@ -254,12 +268,12 @@ def run_batch(pid: int, image_ids: list[int], ontology: list[dict], masks: bool,
             jobs.update("autolabel", pid, done=n, total=len(image_ids),
                         found=found, saved=saved, hit=hit,
                         class_counts=class_counts, large_boxes=large_boxes,
-                        agreement_counts=agreement_totals,
+                        agreement_counts=agreement_totals, hidden=hidden,
                         engine_plan=_engine_plan(both_runs),
                         suppressed_human_overlap=suppressed)
         verdict = batch_verdict(
             {"found": found, "hit": hit, "class_counts": class_counts,
-             "large_boxes": large_boxes, "agreement_counts": agreement_totals,
+             "large_boxes": large_boxes, "agreement_counts": agreement_totals, "hidden": hidden,
              "engine_plan": _engine_plan(both_runs)},
             len(image_ids), [item["name"] for item in ontology])
         if suppressed:

@@ -1,14 +1,18 @@
 """콜드스타트 파운데이션 추론·검수 기반 엔진 보정.
 
-SAM3와 Grounding DINO를 무조건 오래 함께 돌리는 대신, 처음 몇 장에서 양쪽
-원본 후보를 보존한다. 사용자가 그 이미지를 승인하면 현재 라벨을 정답으로
-재채점해 클래스별로 어느 엔진이 검수 작업량을 덜 만드는지 선택한다.
+초안은 SAM3로 만든다. 처음 몇 장은 Grounding DINO도 뒤에서 함께 돌려 원본
+후보를 보존하고, 사용자가 그 이미지를 승인하면 현재 라벨을 정답으로 재채점해
+검수 작업량이 뚜렷하게 적은 방식이 있는 클래스만 바꾼다.
 """
 import json
 from collections import defaultdict
 
 from server import ensemble, ml, parts, tiling
 
+# 근거가 쌓이기 전에 쓰는 엔진. 네 분야 65장에서 두 엔진의 후보를 합친 초안은
+# SAM3 단독보다 나은 적이 없었다 (experiments/2026-12-26-draft-engine).
+BASE_ENGINE = "sam3"
+WAYS = ("sam3", "gdino", "ensemble")
 MATCH_IOU = 0.50
 MIN_REVIEWED_IMAGES = 3
 MIN_CLASS_INSTANCES = 2
@@ -33,11 +37,11 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
     """파운데이션 엔진 실행과 장애 시 폴백을 한 경계에서 처리한다.
 
     engine: 'sam3' | 'gdino' | 'foundation'은 단일 엔진을 강제한다. 그 외
-    ('ensemble', 'routed', 호출부가 학생 모델을 못 찾고 넘긴 'auto')는 모두
-    두 엔진 교차 경로로 간다 — 알 수 없는 값이 조용히 한쪽으로 새지 않는다.
+    ('ensemble', 'routed')는 두 엔진 경로로 간다. 모르는 값이 조용히 한쪽으로
+    새지 않는다.
 
-    class_routes 값은 sam3/gdino/ensemble이다. 미결정 클래스는 ensemble로
-    취급해 어느 클래스도 조용히 누락하지 않는다.
+    class_routes 값은 sam3/gdino/ensemble이고, 정하지 않은 클래스는
+    BASE_ENGINE이 맡는다. class_routes가 없으면 모든 클래스를 양쪽에 묻는다.
     """
     use_tiles = tiling.should_tile(image)
 
@@ -57,10 +61,11 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
         return _mark_source(dets, "gdino"), "foundation" + ("+tiled" if use_tiles else "")
 
     routes = class_routes or {}
+    unset = BASE_ENGINE if routes else "ensemble"
     sam_onto = [item for item in ontology
-                if routes.get(item.get("name"), "ensemble") != "gdino"]
+                if routes.get(item.get("name"), unset) != "gdino"]
     gdino_onto = [item for item in ontology
-                  if routes.get(item.get("name"), "ensemble") != "sam3"]
+                  if routes.get(item.get("name"), unset) != "sam3"]
     routed = len(sam_onto) != len(ontology) or len(gdino_onto) != len(ontology)
 
     sam3_dets = gdino_dets = None
@@ -84,7 +89,8 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
     if routed and gdino_error is not None and not sam_onto:
         return _mark_source(ml.detect_sam3(image, ontology), "sam3"), "sam3(gdino 실패)"
     if routed and sam3_error is not None and gdino_dets is not None:
-        fallback = [item for item in ontology if routes.get(item.get("name")) == "sam3"]
+        fallback = [item for item in ontology
+                    if routes.get(item.get("name"), unset) == "sam3"]
         if fallback:
             extra = (tiling.detect_tiled(image, lambda im: ml.detect(im, fallback))
                      if use_tiles else ml.detect(image, fallback))
@@ -117,6 +123,31 @@ def detect(image, ontology: list[dict], engine: str = "ensemble",
         raise RuntimeError(
             f"SAM3와 Grounding DINO가 모두 실패했습니다: {sam3_error}; {gdino_error}")
     return dets, used
+
+
+def settled_engine(class_routes: dict[str, str]) -> str:
+    """비교가 목적이 아닐 때 한 장에 쓰는 방식."""
+    return "routed" if class_routes else BASE_ENGINE
+
+
+def shown(detections: list[dict], class_routes: dict[str, str]) -> list[dict]:
+    """비교하려고 두 엔진을 돌린 사진에서 검수할 박스만 고른다.
+
+    나머지 엔진의 후보까지 보여주면 사용자가 비교 비용을 대신 낸다. 원본은
+    replace_audit이 따로 보존하므로, 이 함수보다 먼저 불러야 한다.
+    """
+    kept = []
+    for det in detections:
+        evidence = (det.get("meta") or {}).get("ensemble") or {}
+        agreement = evidence.get("agreement")
+        choice = class_routes.get(det["class_name"], BASE_ENGINE)
+        if agreement and choice != "ensemble":
+            if agreement not in ("consensus", f"{choice}_only"):
+                continue
+            if agreement == "consensus":
+                det["bbox"] = list(evidence.get(f"{choice}_bbox") or det["bbox"])
+        kept.append(det)
+    return kept
 
 
 def _direct_classes(ontology):
@@ -252,16 +283,20 @@ def _metrics(tp, fp, fn):
 def _selection(reviewed_images: int, support: int, scores: dict[str, dict]) -> str:
     if reviewed_images < MIN_REVIEWED_IMAGES or support < MIN_CLASS_INSTANCES:
         return "comparing"
-    sam_cost = scores["sam3"]["review_cost"]
-    gdino_cost = scores["gdino"]["review_cost"]
-    if sam_cost == gdino_cost:
-        return "ensemble"
-    best = "sam3" if sam_cost < gdino_cost else "gdino"
-    saving = abs(sam_cost - gdino_cost)
-    worse = max(sam_cost, gdino_cost, 1)
-    # 작은 표본의 1건 차이로 경로를 고정하지 않는다. 2건 이상이면서 검수 비용
-    # 20% 이상 절감되는 경우만 단일 엔진을 선택한다.
-    return best if saving >= MIN_SAVING and saving / worse >= MIN_SAVING_RATIO else "ensemble"
+    base = scores[BASE_ENGINE]["review_cost"]
+    best = min(("gdino", "ensemble"), key=lambda name: scores[name]["review_cost"])
+    saving = base - scores[best]["review_cost"]
+    # 작은 표본의 1건 차이로 기본 엔진을 바꾸지 않는다. 2건 이상이면서 검수
+    # 비용이 20% 이상 줄어드는 경우만 바꾼다.
+    return best if saving >= MIN_SAVING and saving >= MIN_SAVING_RATIO * base else BASE_ENGINE
+
+
+def _union(sam3: dict[int, list[dict]], gdino: dict[int, list[dict]]) -> dict[int, list[dict]]:
+    """두 엔진의 후보를 합쳐 보여줬을 때의 박스. 점수는 매칭에 쓰지 않는다."""
+    plain = lambda dets: [{**d, "class_name": "", "confidence": 0} for d in dets]  # noqa: E731
+    return {image_id: ensemble.fuse_foundation_detections(
+                plain(sam3.get(image_id, [])), plain(gdino.get(image_id, [])))
+            for image_id in {*sam3, *gdino}}
 
 
 def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
@@ -294,14 +329,13 @@ def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
         if not name:
             continue
         support = sum(len(v) for v in truths[name].values())
-        scores = {
-            engine: _score(image_ids, truths[name], candidates[name][engine])
-            for engine in ("sam3", "gdino")
-        }
+        found = candidates[name]
+        found["ensemble"] = _union(found["sam3"], found["gdino"])
+        scores = {way: _score(image_ids, truths[name], found[way]) for way in WAYS}
         classes.append({
             "name": name, "support": support,
             "selection": _selection(len(image_ids), support, scores),
-            "sam3": scores["sam3"], "gdino": scores["gdino"],
+            **scores,
         })
 
     decided = sum(c["selection"] != "comparing" for c in classes)
@@ -309,8 +343,8 @@ def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
     routes = {c["name"]: c["selection"] for c in classes
               if c["selection"] != "comparing"}
     totals = {
-        engine: _metrics(*(sum(c[engine][key] for c in classes) for key in ("tp", "fp", "fn")))
-        for engine in ("sam3", "gdino")
+        way: _metrics(*(sum(c[way][key] for c in classes) for key in ("tp", "fp", "fn")))
+        for way in WAYS
     }
     return {
         "status": status,
@@ -331,5 +365,5 @@ def build_profile(conn, project_id: int, ontology: list[dict]) -> dict:
 
 
 def useful_routes(profile: dict) -> dict[str, str]:
-    """검수 근거가 생긴 클래스만 반환한다. 미결정 클래스는 양쪽을 유지한다."""
+    """검수 근거가 생긴 클래스만 반환한다. 나머지는 BASE_ENGINE이 맡는다."""
     return profile.get("routes") or {}

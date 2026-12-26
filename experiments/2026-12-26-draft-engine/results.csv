@@ -1,0 +1,13 @@
+domain,draft,photos,truth,hits,false,missed,review_cost
+signature,sam3,15,15,14,0,1,3
+signature,gdino,15,15,0,14,15,59
+signature,both,15,15,14,14,1,17
+coco6,sam3,20,63,45,66,18,120
+coco6,gdino,20,63,48,17,15,62
+coco6,both,20,63,47,78,16,126
+steel,sam3,15,44,3,27,41,150
+steel,gdino,15,44,0,0,44,132
+steel,both,15,44,3,27,41,150
+pcb,sam3,15,113,0,0,113,339
+pcb,gdino,15,113,0,1,113,340
+pcb,both,15,113,0,1,113,340
