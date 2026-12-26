@@ -13,6 +13,8 @@ cp release/sam_decoder_vit_l.onnx webapp/public/sam_decoder.onnx
 [Meta 공식 체크포인트](https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth)를 받아 `models/`에 두면 된다.
 직접 익스포트하려면 `python scripts/export_decoder_onnx.py`.
 
+원본은 Meta Segment Anything이며 라이선스는 [Apache-2.0](SAM-LICENSE.txt)이다. 마스크 디코더만 떼어 마스크 하나를 반환하도록 ONNX로 변환했다.
+
 ## pcb_defect_yolo11n_map50_0.738.pt (5.2MB)
 
 **이 도구로 만든 전용 모델 예시.** PCB 결함 6종(open/short/mousebite/spur/copper/pinhole) 검출.
@@ -74,4 +76,4 @@ git clone --depth 1 https://github.com/tangsanli5201/DeepPCB.git data/deeppcb
 
 [500장 실행 결과](../docs/deeppcb-evaluation.json) · [집계 테스트](../tests/test_pcb_review.py) · [DeepPCB 라이선스](../docs/DeepPCB-LICENSE.txt)
 
-배포 가중치는 YOLO11n 파생 모델이다. 라이선스는 **AGPL-3.0**이다.
+배포 가중치는 YOLO11n 파생 모델이다. 라이선스는 [**AGPL-3.0**](../LICENSE)이다.
