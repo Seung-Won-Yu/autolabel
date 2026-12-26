@@ -1,0 +1,11 @@
+dataset_mode,prefetch,repeats,transitions,hits,mean_transition_ms,p95_transition_ms,p95_ready_ms,mean_batch_ms,p95_input_two_frames_ms,sampled_max_rss_mib,proposed_per_run,accepted_per_run,drawn_per_run
+pcb-dinov3,false,4,16,0,333.5,347,55,4216.25,33,648,32,2,9
+pcb-dinov3,true,4,16,16,189.94,208,49,3581.5,33,646,32,2,9
+pcb-shape,false,4,16,0,45.13,56,56,2190,34,654,11,7,4
+pcb-shape,true,4,16,16,48.38,60,51,2272.75,33,650,11,7,4
+pcb-off,false,4,16,0,28.19,37,37,2888.25,34,564,0,0,11
+pcb-off,true,4,16,0,24.19,32,32,2842.5,34,564,0,0,11
+signature-dinov3,false,4,36,0,179.78,198,54,5585,34,619,10,0,10
+signature-dinov3,true,4,36,36,108.97,115,57,4876.25,34,613,10,0,10
+steel-dinov3,false,4,36,0,340,356,57,10956.5,34,624,27,1,33
+steel-dinov3,true,4,36,36,191.25,197,56,9400,34,622,27,1,33

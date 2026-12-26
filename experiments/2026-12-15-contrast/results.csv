@@ -1,0 +1,10 @@
+domain,condition,photos,shown,accepted,drawn,wrong_clicks,supplement_runs,filtered_raw,elapsed_ms
+steel,A,10,0,0,34,0,0,0,18586
+steel,B,10,25,1,33,0,10,0,12102
+steel,C,10,21,1,33,12,10,4,12289
+pcb,A,5,11,7,4,0,0,0,2381
+pcb,B,5,16,7,4,0,1,0,2464
+pcb,C,5,16,7,4,8,1,0,2781
+signature,A,10,14,4,6,0,0,0,10286
+signature,B,10,14,4,6,0,0,0,10318
+signature,C,10,14,4,6,0,0,0,10300
