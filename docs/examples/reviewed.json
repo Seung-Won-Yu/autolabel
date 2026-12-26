@@ -1,0 +1,147 @@
+{
+  "images": [
+    {
+      "id": 1,
+      "file_name": "fetch.webp",
+      "width": 1536,
+      "height": 1024
+    },
+    {
+      "id": 2,
+      "file_name": "street.webp",
+      "width": 1536,
+      "height": 1024
+    },
+    {
+      "id": 3,
+      "file_name": "cafe.webp",
+      "width": 1536,
+      "height": 1024
+    }
+  ],
+  "annotations": [
+    {
+      "id": 1,
+      "image_id": 1,
+      "category_id": 1,
+      "bbox": [
+        70.1,
+        306.3,
+        930,
+        462.7
+      ],
+      "area": 430311,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.8623,
+      "source": "model"
+    },
+    {
+      "id": 2,
+      "image_id": 1,
+      "category_id": 2,
+      "bbox": [
+        1250,
+        445.8,
+        150.6,
+        148.8
+      ],
+      "area": 22409.280000000002,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.747,
+      "source": "model"
+    },
+    {
+      "id": 3,
+      "image_id": 2,
+      "category_id": 4,
+      "bbox": [
+        1110.2,
+        504.5,
+        381,
+        244.9
+      ],
+      "area": 93306.90000000001,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.7628,
+      "source": "model"
+    },
+    {
+      "id": 4,
+      "image_id": 2,
+      "category_id": 3,
+      "bbox": [
+        71.3,
+        466.7,
+        777.5,
+        377.9
+      ],
+      "area": 293817.25,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.7302,
+      "source": "model"
+    },
+    {
+      "id": 5,
+      "image_id": 3,
+      "category_id": 6,
+      "bbox": [
+        958.3,
+        280.2,
+        479.5,
+        386.5
+      ],
+      "area": 185326.75,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.9365,
+      "source": "model"
+    },
+    {
+      "id": 6,
+      "image_id": 3,
+      "category_id": 5,
+      "bbox": [
+        203.6,
+        235.7,
+        581.7,
+        520.7
+      ],
+      "area": 302891.19000000006,
+      "segmentation": null,
+      "iscrowd": 0,
+      "score": 0.8843,
+      "source": "model"
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "name": "강아지"
+    },
+    {
+      "id": 2,
+      "name": "축구공"
+    },
+    {
+      "id": 3,
+      "name": "자동차"
+    },
+    {
+      "id": 4,
+      "name": "자전거"
+    },
+    {
+      "id": 5,
+      "name": "크루아상"
+    },
+    {
+      "id": 6,
+      "name": "커피잔"
+    }
+  ],
+  "skipped_unknown_class": 0
+}

@@ -1,1347 +1,264 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<title>autolabel — 라벨링, 대부분은 기계가</title>
-<meta name="description" content="모델이 먼저 라벨을 만들고 사람은 예외만 고친다. Apple Silicon 한 대에서 초안, 검수, 전용 모델 학습까지 이어지는 로컬 오토라벨링 도구.">
-<link rel="canonical" href="https://seung-won-yu.github.io/autolabel/">
-<meta property="og:title" content="autolabel — 라벨링, 대부분은 기계가">
-<meta property="og:description" content="모델 초안 → 예외 검수 → 자동 학습. Apple Silicon에서 완결되는 로컬 오토라벨링 워크플로.">
-<meta property="og:url" content="https://seung-won-yu.github.io/autolabel/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="autolabel">
-<meta property="og:locale" content="ko_KR">
-<meta property="og:image" content="https://seung-won-yu.github.io/autolabel/og.png?v=20260805-2">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="autolabel — 라벨링, 대부분은 기계가">
-<meta name="twitter:description" content="모델 초안 → 예외 검수 → 자동 학습. 로컬에서 완결되는 오토라벨링 워크플로.">
-<meta name="twitter:image" content="https://seung-won-yu.github.io/autolabel/og.png?v=20260805-2">
-<meta name="theme-color" content="#080a0d" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='14' y='22' width='72' height='56' rx='10' fill='none' stroke='%232997ff' stroke-width='10'/><circle cx='50' cy='50' r='9' fill='%232997ff'/></svg>">
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"autolabel","applicationCategory":"DeveloperApplication","operatingSystem":"macOS (Apple Silicon)","description":"모델 초안, 예외 검수, 전용 모델 학습을 로컬에서 잇는 오토라벨링 도구","url":"https://seung-won-yu.github.io/autolabel/","codeRepository":"https://github.com/Seung-Won-Yu/autolabel","programmingLanguage":["Python","JavaScript"]}
-</script>
-<style>
-  /* ═══ 토큰 ═══ */
-  :root {
-    --bg: #000; --bg-2: #08080a; --bg-3: #0e0e11;
-    --text: #f5f5f7; --dim: #a1a1a6; --faint: #7d7d82;
-    --line: rgba(255,255,255,.11); --line-2: rgba(255,255,255,.055);
-    --card: rgba(255,255,255,.035); --card-2: rgba(255,255,255,.06);
-    --accent: #4c8bf5; --accent-solid: #1769d2; --accent-2: #2dd4bf;
-    --ok: #32d74b; --bad: #ff453a; --warn: #ffd60a;
-    --scene: #16161a; --scene-2: #23232a; --scene-3: #2e2e37;
-    --glass: rgba(20,20,24,.72);
-    --r: 20px;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #fff; --bg-2: #f5f5f7; --bg-3: #ececf0;
-      --text: #1d1d1f; --dim: #5f6368; --faint: #666a70;
-      --line: rgba(0,0,0,.11); --line-2: rgba(0,0,0,.055);
-      --card: rgba(0,0,0,.022); --card-2: #fff;
-      --accent: #0969da; --accent-solid: #0969da; --accent-2: #008b78;
-      --ok: #137333; --bad: #d70015; --warn: #8a5700;
-      --scene: #e9e9ee; --scene-2: #d6d6dd; --scene-3: #c3c3cc;
-      --glass: rgba(255,255,255,.78);
-    }
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0 }
-  html { scroll-behavior: smooth; scroll-padding-top: 74px; -webkit-text-size-adjust: 100% }
-  body {
-    background: var(--bg); color: var(--text); overflow-x: hidden;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-                 "Pretendard", "Apple SD Gothic Neo", "Helvetica Neue", sans-serif;
-    font-size: 17px; line-height: 1.6; letter-spacing: -.012em; -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent); text-decoration: none }
-  a:hover { text-decoration: underline }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px }
-  code, .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: .87em }
-  kbd {
-    font: inherit; font-size: .78em; border: 1px solid var(--line); border-bottom-width: 2px;
-    border-radius: 5px; padding: 1px 6px; color: var(--dim);
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px }
-  .narrow { max-width: 760px }
-  em { font-style: normal; color: var(--text) }
-  .skip-link {
-    position: fixed; top: 8px; left: 12px; z-index: 100; padding: 9px 14px; border-radius: 8px;
-    background: var(--text); color: var(--bg); font-size: 14px; font-weight: 700;
-    transform: translateY(-160%);
-  }
-  .skip-link:focus { transform: translateY(0) }
-
-  /* ═══ 상단 바 ═══ */
-  nav {
-    position: sticky; top: 0; z-index: 40; height: 58px;
-    background: var(--glass); backdrop-filter: saturate(180%) blur(22px);
-    -webkit-backdrop-filter: saturate(180%) blur(22px);
-    border-bottom: 1px solid var(--line-2);
-  }
-  nav .wrap { display: flex; align-items: center; gap: 26px; height: 100% }
-  nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -.02em; color: var(--text) }
-  nav .links { display: flex; align-items: center; gap: 24px; margin-left: auto; font-size: 14px }
-  nav .links a { color: var(--dim) }
-  nav .links a:hover { color: var(--text); text-decoration: none }
-  nav .links .nav-cta {
-    display: inline-flex; align-items: center; min-height: 44px; color: var(--text); padding: 7px 14px;
-    border: 1px solid var(--line); border-radius: 980px; background: var(--card); font-weight: 600;
-  }
-  nav .links .nav-cta:hover { background: var(--card-2) }
-
-  /* ═══ 히어로 ═══ */
-  .hero { position: relative; padding: 64px 0 0; text-align: center; overflow: hidden }
-  .hero::before {
-    content: ""; position: absolute; inset: 0 0 auto; height: 760px; pointer-events: none; opacity: .46;
-    background-image:
-      linear-gradient(var(--line-2) 1px, transparent 1px),
-      linear-gradient(90deg, var(--line-2) 1px, transparent 1px),
-      radial-gradient(circle at 50% 22%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 48%);
-    background-size: 48px 48px, 48px 48px, auto;
-    mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,.78) 55%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,.78) 55%, transparent 100%);
-  }
-  .hero .wrap { position: relative; z-index: 1 }
-
-  .hero-flow {
-    display: inline-flex; align-items: center; gap: 9px; margin-bottom: 16px; color: var(--dim);
-    font: 600 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .035em;
-  }
-  .hero-flow i { width: 20px; height: 1px; background: var(--accent); opacity: .7 }
-
-  h1 {
-    font-size: 88px; line-height: .98; font-weight: 740; letter-spacing: -.041em;
-  }
-  h1, h2, .tagline, .lede { word-break: keep-all; overflow-wrap: break-word }
-  h1 .grad {
-    background: linear-gradient(100deg, var(--accent) 8%, var(--accent-2) 92%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-  .tagline {
-    margin: 20px auto 0; max-width: 760px; color: var(--dim);
-    font-size: 20px; line-height: 1.5; letter-spacing: -.016em;
-  }
-  .badges { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px }
-  .pill {
-    font-size: 13px; color: var(--dim); padding: 5px 13px; border-radius: 980px;
-    border: 1px solid var(--line); background: var(--card);
-  }
-  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 24px }
-  .btn {
-    display: inline-flex; align-items: center; gap: 7px; padding: 13px 28px; border-radius: 980px;
-    font-size: 16.5px; font-weight: 500; transform: translateZ(0);
-    transition: transform .2s cubic-bezier(.16,1,.3,1), opacity .2s, background .2s, box-shadow .3s;
-  }
-  .btn.primary {
-    color: #fff; background: var(--accent-solid);
-    box-shadow: 0 6px 26px color-mix(in srgb, var(--accent) 34%, transparent);
-  }
-  .btn.primary:hover { text-decoration: none; transform: translateY(-2px);
-    box-shadow: 0 12px 34px color-mix(in srgb, var(--accent) 44%, transparent) }
-  .btn.ghost { border: 1px solid var(--line); color: var(--text); background: var(--card) }
-  .btn.ghost:hover { text-decoration: none; background: var(--card-2); transform: translateY(-2px) }
-  .btn:active { transform: scale(.97) }
-
-  /* 히어로 스탯 밴드 */
-  .band {
-    display: grid; grid-template-columns: repeat(4, 1fr);
-    margin: 34px auto 0; max-width: 900px; padding: 18px 0;
-    border-block: 1px solid var(--line-2);
-  }
-  .band div { padding: 0 22px; text-align: center; border-left: 1px solid var(--line-2) }
-  .band div:first-child { border-left: none }
-  .band b {
-    display: block; font-size: 34px; font-weight: 700;
-    letter-spacing: -.035em; font-variant-numeric: tabular-nums; line-height: 1.1;
-  }
-  .band span { font-size: 13.5px; color: var(--faint) }
-  .band small { font-size: .5em; color: var(--dim); margin-left: 2px }
-
-  /* ═══ 앱 목업 ═══ */
-  .stage { perspective: 1600px; margin-top: 38px; padding-bottom: 6px }
-  .window {
-    max-width: 1060px; margin: 0 auto; border-radius: 16px; overflow: hidden;
-    border: 1px solid var(--line); background: var(--bg-2);
-    box-shadow: 0 40px 90px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.03) inset;
-    transform-origin: 50% 100%; will-change: transform;
-  }
-  @media (prefers-color-scheme: light) { .window { box-shadow: 0 34px 80px rgba(0,0,0,.18) } }
-  .titlebar {
-    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-    background: var(--bg-3); border-bottom: 1px solid var(--line-2);
-  }
-  .dots { display: flex; gap: 6px }
-  .dots i { width: 11px; height: 11px; border-radius: 50%; background: var(--scene-3) }
-  .titlebar .name { font-size: 12.5px; color: var(--faint); margin-inline: auto }
-  .titlebar .prog {
-    font-size: 11.5px; color: var(--dim); border: 1px solid var(--line); border-radius: 980px;
-    padding: 3px 10px; font-variant-numeric: tabular-nums;
-  }
-  .app { display: grid; grid-template-columns: 208px 1fr 208px; min-height: 372px }
-  .app > * { padding: 13px }
-  .side { border-right: 1px solid var(--line-2); text-align: left }
-  .panel { border-left: 1px solid var(--line-2); text-align: left }
-  .todo {
-    border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); border-radius: 11px;
-    background: color-mix(in srgb, var(--accent) 11%, transparent); padding: 10px 11px; margin-bottom: 12px;
-  }
-  .todo em { display: block; font-size: 10.5px; color: var(--accent); font-weight: 600; letter-spacing: .04em }
-  .todo b { display: block; font-size: 13.5px; margin-top: 3px; letter-spacing: -.02em }
-  .todo span { font-size: 11px; color: var(--faint) }
-  .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 11px }
-  .fchip {
-    font-size: 10.5px; padding: 3px 8px; border-radius: 7px; color: var(--faint);
-    border: 1px solid var(--line-2);
-  }
-  .fchip.on { color: #fff; background: var(--bad); border-color: transparent; font-weight: 600 }
-  .thumb { display: flex; gap: 8px; align-items: center; padding: 6px 5px; border-radius: 9px }
-  .thumb.sel { background: var(--card-2); outline: 1px solid var(--line) }
-  .thumb i { width: 30px; height: 30px; border-radius: 6px; background: var(--scene-2); flex: 0 0 auto }
-  .thumb .t { min-width: 0 }
-  .thumb .t b { display: block; font-size: 11px; font-weight: 500; letter-spacing: -.01em;
-                white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-  .thumb .t span { font-size: 10px; color: var(--faint) }
-  .thumb .t span.f { color: var(--bad) }
-  .canvas { position: relative; background: var(--scene); padding: 0 !important }
-  .canvas svg { display: block; width: 100%; height: 100% }
-  .panel h4 { font-size: 12px; font-weight: 600; letter-spacing: -.01em; margin-bottom: 9px }
-  .arow {
-    display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 9px;
-    border: 1px solid var(--line-2); margin-bottom: 6px; font-size: 11px;
-  }
-  .arow .n { color: var(--faint); font-variant-numeric: tabular-nums }
-  .arow .cls { flex: 1; color: var(--dim) }
-  .arow .cf { color: var(--faint); font-variant-numeric: tabular-nums }
-  .vchip {
-    width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
-    font-size: 10px; font-weight: 700; color: #fff; flex: 0 0 auto;
-  }
-  .vchip.p { background: var(--ok) } .vchip.f { background: var(--bad) } .vchip.u { background: var(--warn); color: #000 }
-  .hint { font-size: 10.5px; color: var(--faint); margin-top: 10px; line-height: 1.5 }
-  .caption { margin-top: 16px; font-size: 13px; color: var(--faint); text-align: center }
-  @media (max-width: 880px) {
-    .app { grid-template-columns: 1fr }
-    .side, .panel { display: none }
-    .canvas { min-height: 260px }
-  }
-
-  /* ═══ 섹션 공통 ═══ */
-  section { padding: 96px 0; position: relative }
-  section.alt { background: var(--bg-2); border-block: 1px solid var(--line-2) }
-  .eyebrow {
-    display: block; text-align: center; font-size: 12.5px; font-weight: 600;
-    letter-spacing: .1em; text-transform: uppercase; margin-bottom: 15px; color: var(--accent);
-  }
-  h2 { font-size: 50px; line-height: 1.1; letter-spacing: -.032em;
-       font-weight: 700; text-align: center }
-  .lede { margin: 20px auto 0; max-width: 660px; text-align: center; color: var(--dim);
-          font-size: 19px }
-
-  /* ═══ 비교 슬라이더 ═══ */
-  .compare {
-    position: relative; max-width: 860px; margin: 48px auto 0; border-radius: var(--r);
-    overflow: hidden; border: 1px solid var(--line); background: var(--scene);
-    touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none;
-  }
-  .compare svg { display: block; width: 100%; height: auto }
-  .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--p, 50%)) }
-  .compare .divider {
-    position: absolute; top: 0; bottom: 0; left: var(--p, 50%); width: 2px;
-    background: rgba(255,255,255,.9); box-shadow: 0 0 18px rgba(0,0,0,.5);
-  }
-  .compare .knob {
-    position: absolute; top: 50%; left: var(--p, 50%); width: 44px; height: 44px;
-    transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255,255,255,.94);
-    display: grid; place-items: center; color: #111; box-shadow: 0 6px 20px rgba(0,0,0,.4);
-    transition: transform .2s cubic-bezier(.16,1,.3,1);
-  }
-  .compare:hover .knob { transform: translate(-50%,-50%) scale(1.08) }
-  .compare .knob:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
-  .compare .tag {
-    position: absolute; top: 14px; z-index: 3; font-size: 12px; font-weight: 600; letter-spacing: -.01em;
-    padding: 5px 11px; border-radius: 980px; background: rgba(0,0,0,.62); color: #fff;
-    backdrop-filter: blur(8px); pointer-events: none;
-  }
-  .compare .tag.l { left: 14px } .compare .tag.r { right: 14px }
-
-  /* ═══ 타임라인 (스크롤 연동) ═══ */
-  .tl { position: relative; margin: 54px auto 0; max-width: 820px; padding-left: 46px }
-  /* 선(::before/::after)은 컨테이너의 생성 콘텐츠라 자식보다 나중에 페인트된다 —
-     z-index를 주지 않으면 진행선이 단계 번호(.dot) 위를 덮는다 (실측: 번호 가려짐) */
-  .tl::before {
-    content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; width: 2px;
-    background: var(--line); z-index: 0;
-  }
-  .tl::after {
-    content: ""; position: absolute; left: 15px; top: 8px; width: 2px; height: var(--fill, 0%);
-    background: linear-gradient(180deg, var(--accent), var(--accent-2));
-    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent);
-    transition: height .18s linear; z-index: 0;
-  }
-  .step { position: relative; z-index: 1; padding: 0 0 34px }
-  .step:last-child { padding-bottom: 0 }
-  .step .dot {
-    position: absolute; left: -46px; top: 2px; width: 32px; height: 32px; border-radius: 50%;
-    background: var(--bg); border: 2px solid var(--line); display: grid; place-items: center;
-    font-size: 13px; font-weight: 700; color: var(--faint);
-    transition: border-color .45s, color .45s, background .45s, box-shadow .45s;
-  }
-  section.alt .step .dot { background: var(--bg-2) }
-  .step.lit .dot {
-    border-color: transparent; color: #fff; background: linear-gradient(140deg, var(--accent), var(--accent-2));
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 14%, transparent);
-  }
-  .step h3 { font-size: 20px; letter-spacing: -.024em; font-weight: 600 }
-  .step p { margin-top: 7px; color: var(--dim); font-size: 16px }
-  .step .kv { margin-top: 9px; font-size: 13.5px; color: var(--faint) }
-  .step .kv b { color: var(--text); font-weight: 600 }
-
-  /* ═══ 비디오 프레임 스트립 ═══ */
-  .frames { margin: 56px auto 0; max-width: 940px }
-  .frames figcaption { text-align: center; margin-bottom: 20px }
-  .frames figcaption b { display: block; font-size: 21px; letter-spacing: -.024em; font-weight: 600 }
-  .frames figcaption span { display: block; margin-top: 8px; color: var(--dim); font-size: 15.5px }
-  .frames .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px }
-  @media (max-width: 780px) { .frames .strip { grid-template-columns: 1fr 1fr } }
-  .frame { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #0b1020 }
-  .frame svg { display: block; width: 100%; height: auto }
-  .frame span {
-    display: block; padding: 7px 10px; font-size: 11.5px; color: var(--faint);
-    border-top: 1px solid var(--line-2); background: var(--card-2);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .frames .fnote { margin-top: 16px; text-align: center; font-size: 13.5px; color: var(--faint) }
-
-  /* ═══ 기능 밴드 ═══ */
-  .caps { display: flex; flex-wrap: wrap; gap: 9px; justify-content: center; margin-top: 40px }
-  .cap-chip {
-    font-size: 14px; color: var(--dim); padding: 8px 15px; border-radius: 980px;
-    border: 1px solid var(--line); background: var(--card);
-    transition: border-color .3s, color .3s, transform .3s cubic-bezier(.16,1,.3,1);
-  }
-  .cap-chip:hover { color: var(--text); transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--line)) }
-
-  /* ═══ 카드 ═══ */
-  .grid { display: grid; gap: 18px; margin-top: 48px }
-  .g3 { grid-template-columns: repeat(3, 1fr) }
-  .g2 { grid-template-columns: repeat(2, 1fr) }
-  @media (max-width: 860px) { .g3 { grid-template-columns: 1fr 1fr } }
-  @media (max-width: 640px) { .g3, .g2 { grid-template-columns: 1fr } }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 27px;
-    position: relative; overflow: hidden;
-  }
-  .card .ic {
-    width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: #fff;
-    background: var(--accent); margin-bottom: 15px;
-  }
-  .card h3 { font-size: 19.5px; letter-spacing: -.022em; font-weight: 600; margin-bottom: 9px }
-  .card p { color: var(--dim); font-size: 15.5px }
-  .card .kv { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line-2);
-              font-size: 13.5px; color: var(--faint) }
-  .card .kv b { color: var(--text); font-weight: 600 }
-  .metric { display: block; font-size: 42px; font-weight: 700; letter-spacing: -.042em;
-            font-variant-numeric: tabular-nums; line-height: 1.02; margin-bottom: 8px }
-  .metric small { font-size: 16px; font-weight: 500; color: var(--dim); letter-spacing: -.01em }
-  .metric.g { background: linear-gradient(100deg, var(--accent), var(--accent-2));
-              -webkit-background-clip: text; background-clip: text; color: transparent }
-
-  /* ═══ 심판 카드 ═══ */
-  .verdicts { display: grid; gap: 14px; margin-top: 46px; grid-template-columns: repeat(3, 1fr) }
-  @media (max-width: 860px) { .verdicts { grid-template-columns: 1fr } }
-  .vcard { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 21px;
-           display: flex; flex-direction: column; gap: 13px }
-  .vcard.pass { border-color: color-mix(in srgb, var(--ok) 34%, var(--line)) }
-  .vcard.fail { border-color: color-mix(in srgb, var(--bad) 40%, var(--line)) }
-  .vcard.unsure { border-color: color-mix(in srgb, var(--warn) 34%, var(--line)) }
-  .vcard .top { display: flex; align-items: center; gap: 9px }
-  .tag2 { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700;
-          padding: 4px 11px; border-radius: 980px }
-  .tag2.pass { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok) }
-  .tag2.fail { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad) }
-  .tag2.unsure { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn) }
-  .vcard .cls { font-size: 12.5px; color: var(--faint) }
-  .vcard blockquote { font-size: 15px; line-height: 1.55; color: var(--dim);
-                      padding-left: 14px; border-left: 2px solid var(--line) }
-  .vcard .src { font-size: 12.5px; color: var(--faint); margin-top: auto }
-
-  /* ═══ 바 ═══ */
-  .bars { margin: 46px auto 0; max-width: 740px; display: grid; gap: 24px }
-  .bar-row .bl { display: flex; justify-content: space-between; align-items: baseline; font-size: 15.5px }
-  .bar-row .name { color: var(--dim) } .bar-row .val { font-weight: 700; letter-spacing: -.024em;
-                                                      font-variant-numeric: tabular-nums }
-  .track { margin-top: 9px; height: 12px; border-radius: 980px; background: var(--bg-3);
-           border: 1px solid var(--line-2); overflow: hidden }
-  .fill { height: 100%; width: 0; border-radius: 980px; transition: width 1.35s cubic-bezier(.16,1,.3,1);
-          background: linear-gradient(90deg, var(--accent), var(--accent-2)) }
-  .fill.dim { background: var(--scene-3) } .fill.good { background: linear-gradient(90deg, var(--ok), var(--accent)) }
-  .bars .cap { font-size: 13.5px; color: var(--faint); text-align: center }
-
-  /* ═══ 표 ═══ */
-  .tablewrap { margin-top: 44px; overflow-x: auto; -webkit-overflow-scrolling: touch }
-  table { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width: 580px }
-  th, td { padding: 15px 16px; text-align: left; border-bottom: 1px solid var(--line-2) }
-  th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--faint) }
-  td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
-  tbody tr:last-child td { border-bottom: none }
-  tbody tr { transition: background .25s } tbody tr:hover { background: var(--card) }
-  .note { margin-top: 18px; font-size: 13.5px; color: var(--faint); text-align: center }
-
-  /* ═══ 코드 ═══ */
-  pre { margin-top: 32px; background: var(--bg-3); border: 1px solid var(--line); border-radius: 16px;
-        padding: 24px; overflow-x: auto; font-size: 14.5px; line-height: 1.8;
-        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace }
-  pre .c { color: var(--faint) }
-  pre .cursor { display: inline-block; width: 8px; height: 1em; vertical-align: -.15em;
-                background: var(--accent); animation: blink 1.15s step-end infinite }
-  @keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: 0 } }
-
-  ul.plain { list-style: none; margin-top: 28px; display: grid; gap: 14px }
-  ul.plain li { padding-left: 28px; position: relative; color: var(--dim); font-size: 16px }
-  ul.plain li::before { content: "→"; position: absolute; left: 0; color: var(--accent) }
-  ul.plain li b { color: var(--text); font-weight: 600 }
-
-  /* ═══ FAQ ═══ */
-  .faq { margin-top: 42px; display: grid; gap: 10px }
-  details { background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-            padding: 0 22px; transition: border-color .3s, background .3s }
-  details[open] { border-color: color-mix(in srgb, var(--accent) 34%, var(--line)); background: var(--card-2) }
-  summary { cursor: pointer; list-style: none; padding: 18px 0; font-weight: 600; font-size: 16.5px;
-            letter-spacing: -.018em; display: flex; align-items: center; justify-content: space-between; gap: 14px }
-  summary::-webkit-details-marker { display: none }
-  summary::after { content: ""; flex: 0 0 9px; height: 9px; margin-right: 3px;
-    border-right: 1.8px solid var(--faint); border-bottom: 1.8px solid var(--faint);
-    transform: rotate(45deg); transition: transform .3s cubic-bezier(.16,1,.3,1) }
-  details[open] summary::after { transform: rotate(225deg) }
-  details .body { padding: 0 0 20px; color: var(--dim); font-size: 15.5px }
-  details .body p + p { margin-top: 11px }
-
-  /* ═══ 마무리 ═══ */
-  .final { position: relative; text-align: center; padding: 118px 0; overflow: hidden }
-  .final::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .7;
-    background:
-      radial-gradient(circle at 42% 50%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 28%),
-      radial-gradient(circle at 58% 50%, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent 26%);
-  }
-  .final .wrap { position: relative; z-index: 1 }
-  .final h2 { font-size: 58px }
-  footer { border-top: 1px solid var(--line-2); padding: 46px 0 66px; text-align: center }
-  footer p { font-size: 13.5px; color: var(--faint) } footer p + p { margin-top: 9px }
-  footer a { color: var(--dim) }
-
-  /* ═══ 모션 ═══ */
-  .rise { opacity: 0; transform: translateY(16px); animation: rise 1s cubic-bezier(.16,1,.3,1) forwards }
-  .d1{animation-delay:.05s} .d2{animation-delay:.15s} .d3{animation-delay:.25s}
-  .d4{animation-delay:.35s} .d5{animation-delay:.46s} .d6{animation-delay:.58s}
-  @keyframes rise { to { opacity: 1; transform: none } }
-
-  .js .reveal { opacity: 0; transform: translateY(20px);
-    transition: opacity .8s cubic-bezier(.16,1,.3,1), transform .8s cubic-bezier(.16,1,.3,1) }
-  .js .reveal.in { opacity: 1; transform: none }
-  .stagger > * { transition-delay: calc(var(--i,0) * 85ms) }
-  .js tbody tr { opacity: 0; transform: translateY(8px);
-    transition: opacity .55s cubic-bezier(.16,1,.3,1), transform .55s cubic-bezier(.16,1,.3,1), background .25s }
-  .js tbody.in tr { opacity: 1; transform: none }
-  .js tbody.in tr:nth-child(1){transition-delay:.04s} .js tbody.in tr:nth-child(2){transition-delay:.1s}
-  .js tbody.in tr:nth-child(3){transition-delay:.16s} .js tbody.in tr:nth-child(4){transition-delay:.22s}
-  .js tbody.in tr:nth-child(5){transition-delay:.28s} .js tbody.in tr:nth-child(6){transition-delay:.34s}
-  .js tbody.in tr:nth-child(7){transition-delay:.4s}  .js tbody.in tr:nth-child(8){transition-delay:.46s}
-
-  /* 목업 안 라벨링 루프 — 8초 사이클: 박스 → 판정 → 승인 */
-  .mk-box { stroke-dasharray: 620; stroke-dashoffset: 620; animation: mkdraw 8s linear infinite }
-  .mk-box.b2 { animation-delay: .35s } .mk-box.b3 { animation-delay: .7s }
-  @keyframes mkdraw {
-    0% { stroke-dashoffset: 620 } 9%, 88% { stroke-dashoffset: 0 } 96%, 100% { stroke-dashoffset: 620 }
-  }
-  .mk-lab { opacity: 0; animation: mkfade 8s linear infinite }
-  .mk-lab.l2 { animation-delay: .35s } .mk-lab.l3 { animation-delay: .7s }
-  @keyframes mkfade { 0%,7% { opacity: 0 } 14%,88% { opacity: 1 } 95%,100% { opacity: 0 } }
-  .mk-chip { opacity: 0; transform-box: fill-box; transform-origin: center;
-             animation: mkpop 8s cubic-bezier(.16,1,.3,1) infinite }
-  .mk-chip.c2 { animation-delay: .25s } .mk-chip.c3 { animation-delay: .5s }
-  @keyframes mkpop {
-    0%,26% { opacity: 0; transform: scale(.4) } 34%,88% { opacity: 1; transform: scale(1) }
-    95%,100% { opacity: 0; transform: scale(.4) }
-  }
-  .mk-scan {
-    animation: mkscan 8s cubic-bezier(.4,0,.2,1) infinite; opacity: 0;
-  }
-  @keyframes mkscan {
-    0% { opacity: 0; transform: translateX(0) } 3% { opacity: .85 }
-    16% { opacity: .85; transform: translateX(596px) } 22%,100% { opacity: 0; transform: translateX(596px) }
-  }
-  .arow.live .vchip { animation: chipin 8s cubic-bezier(.16,1,.3,1) infinite; transform-origin: center }
-  .arow.live:nth-child(3) .vchip { animation-delay: .25s }
-  .arow.live:nth-child(4) .vchip { animation-delay: .5s }
-  @keyframes chipin { 0%,26% { opacity: 0; transform: scale(.3) } 34%,88% { opacity: 1; transform: scale(1) }
-                      95%,100% { opacity: 0; transform: scale(.3) } }
-
-  /* ═══ OG 캡처 모드 (?og) — docs/og.png 재생성용 1200×630 레이아웃 ═══
-     헤드리스 크롬으로 이 페이지를 그대로 찍는다. 별도 소스를 두면 페이지가
-     바뀔 때마다 OG가 낡는다 — 같은 마크업에서 뽑아야 늘 최신이다. */
-  html.og, html.og body { width: 1200px; height: 630px; overflow: hidden }
-  html.og nav, html.og section, html.og footer, html.og .final,
-  html.og .badges, html.og .cta, html.og .caption, html.og #progress { display: none !important }
-  html.og .hero { display: flex; align-items: center; gap: 34px; padding: 0 44px; height: 630px }
-  html.og .hero .wrap { flex: 0 0 430px; padding: 0; text-align: left; max-width: none }
-  html.og .hero .eyebrow, html.og .hero .kicker { text-align: left }
-  html.og h1 { font-size: 62px; line-height: 1.02 }
-  html.og .tagline { margin: 18px 0 0; font-size: 19px; max-width: 400px }
-  html.og .band { margin: 26px 0 0; justify-content: flex-start; max-width: none; flex-wrap: nowrap }
-  html.og .band div { padding: 0 13px } html.og .band div:first-child { padding-left: 0 }
-  html.og .band b { font-size: 24px } html.og .band span { font-size: 11px; white-space: nowrap }
-  /* 사이드바가 창 높이를 정한다 — 목록을 줄여야 캔버스가 커 보인다 */
-  html.og .side .thumb + .thumb + .thumb + .thumb { display: none }
-  html.og .app { min-height: 312px; grid-template-columns: 168px 1fr 186px }
-  html.og .mk-scan { display: none }  /* 정지 이미지에 스캔선은 노이즈 */
-  /* 정지 캡처는 루프 위상에 좌우되면 안 된다 — 완성 상태로 고정 */
-  html.og .mk-box, html.og .mk-lab, html.og .mk-chip, html.og .arow.live .vchip {
-    animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important;
-    transform: none !important;
-  }
-  html.og .hero .wrap { flex: 0 0 396px }
-  html.og .stage { flex: 1 1 auto; margin: 0; padding: 0; perspective: none }
-  html.og .window { max-width: none; transform: none !important }
-
-  #progress { position: fixed; top: 0; left: 0; height: 2px; width: 100%; z-index: 50;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
-    transform: scaleX(0); transform-origin: left; transition: transform .1s linear }
-
-  @media (max-width: 900px) {
-    h1 { font-size: 72px }
-    .tagline { font-size: 19px }
-    h2 { font-size: 44px }
-  }
-
-  @media (max-width: 700px) {
-    .wrap { padding-inline: 20px }
-    nav .wrap { gap: 14px }
-    nav .links { gap: 0 }
-    nav .links a:not(.nav-cta) { display: none }
-    .hero { padding-top: 58px }
-    .hero::before { background-size: 36px 36px, 36px 36px, auto; height: 620px }
-    .hero-flow { margin-bottom: 18px; font-size: 10px; gap: 7px }
-    .hero-flow i { width: 12px }
-    h1 { font-size: 54px; line-height: 1; letter-spacing: -.04em }
-    .tagline { margin-top: 22px; font-size: 18px; line-height: 1.55 }
-    .badges { margin-top: 20px }
-    .pill { padding: 4px 10px; font-size: 12px }
-    .cta { margin-top: 26px }
-    .btn { min-height: 48px; justify-content: center; padding: 11px 22px; font-size: 15.5px }
-    .band { grid-template-columns: repeat(2, 1fr); margin-top: 36px; padding: 0 }
-    .band div { padding: 18px 10px }
-    .band div:nth-child(odd) { border-left: 0 }
-    .band div:nth-child(n+3) { border-top: 1px solid var(--line-2) }
-    .band b { font-size: 30px }
-    .band span { font-size: 12px }
-    .stage { margin-top: 42px }
-    .window { border-radius: 11px }
-    .titlebar { padding: 8px 10px }
-    .titlebar .prog { display: none }
-    .canvas { min-height: 220px }
-    section { padding: 76px 0 }
-    h2 { font-size: 38px; letter-spacing: -.03em }
-    .lede { font-size: 17px }
-    .compare { margin-top: 36px; border-radius: 14px }
-    .grid { margin-top: 36px }
-    .card { padding: 22px }
-    .tl { margin-top: 42px; padding-left: 42px }
-    .step .dot { left: -42px }
-    pre { padding: 18px; font-size: 13px; line-height: 1.7 }
-    details { border-radius: 13px; padding-inline: 18px }
-    .final { padding: 90px 0 }
-    .final h2 { font-size: 42px }
-    footer { padding: 38px 0 52px }
-  }
-
-  @media (max-width: 390px) {
-    h1 { font-size: 48px }
-    .hero-flow { letter-spacing: 0 }
-    .cta .btn { width: 100% }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto }
-    .rise, .js .reveal, .js tbody tr { opacity: 1 !important; transform: none !important; animation: none !important }
-    .js .reveal, .js tbody tr, .btn, .fill, details, .step .dot { transition: none !important }
-    .mk-box, .mk-lab, .mk-chip, .mk-scan, .arow.live .vchip, pre .cursor {
-      animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; transform: none !important }
-    .window { transform: none !important }
-    #progress { display: none }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoLabel — 로컬 이미지 라벨링 도구 개발 기록</title>
+  <meta name="description" content="Apple Silicon Mac에서 이미지 검수와 YOLO 학습을 연결한 개인 프로젝트입니다. 구현 범위, 실행 환경, 모델 교체 기준과 산업 데이터 실험을 정리했습니다.">
+  <link rel="canonical" href="https://seung-won-yu.github.io/autolabel/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AutoLabel">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="AutoLabel — 로컬 이미지 라벨링 도구 개발 기록">
+  <meta property="og:description" content="사람이 수정한 라벨을 다음 검출에 쓰기 위해 Mac에서 검수 화면과 YOLO 재학습, 모델 교체 로직을 구현한 과정입니다.">
+  <meta property="og:url" content="https://seung-won-yu.github.io/autolabel/">
+  <meta property="og:image" content="https://seung-won-yu.github.io/autolabel/og.png?v=case-3">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AutoLabel 개발 환경과 Mac에서 실행한 실제 검수 화면">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="landing.css">
+  <script src="review.js" defer></script>
+  <script src="pcb-sweep.js" defer></script>
+  <script src="experiment.js" defer></script>
 </head>
-<body>
-<script>
-  // JS 자체가 꺼지면 내용은 원래부터 보인다. 이후 인터랙션 코드가 실패해도
-  // watchdog이 리빌 요소를 되살려 마케팅 본문이 빈 화면으로 남지 않게 한다.
-  document.documentElement.classList.add('js')
-  // ?og — OG 이미지 캡처 모드 (docs/og.png 재생성용, 아래 CSS가 1200×630으로 조판)
-  if (location.search.includes('og')) document.documentElement.classList.add('og')
-  setTimeout(() => {
-    document.querySelectorAll('.reveal, tbody').forEach((el) => el.classList.add('in'))
-    document.querySelectorAll('.fill').forEach((el) => { el.style.width = el.dataset.w + '%' })
-  }, 3000)
-</script>
-
-<a class="skip-link" href="#content">본문으로 건너뛰기</a>
-<div id="progress"></div>
-
-<!-- 공용 스프라이트 — 대표 화면은 번들 모델을 실제 평가한 DeepPCB
-     00041030 홀드아웃을 쓴다. 비디오 설명만 움직임을 읽기 쉬운 도식을 유지한다. -->
-<svg class="sprites" width="0" height="0" aria-hidden="true" focusable="false">
-  <defs>
-    <linearGradient id="skyG2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0b1330"/>
-      <stop offset=".52" stop-color="#2b3c67"/>
-      <stop offset=".86" stop-color="#9c5f4c"/>
-      <stop offset="1" stop-color="#d98b4a"/>
-    </linearGradient>
-    <radialGradient id="sunG2">
-      <stop offset="0" stop-color="#fff0cf"/>
-      <stop offset=".38" stop-color="#ffce8a"/>
-      <stop offset="1" stop-color="#ffb26b" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="groundG" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b4a24"/>
-      <stop offset="1" stop-color="#141c0e"/>
-    </linearGradient>
-    <linearGradient id="woodG" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#8a6039"/>
-      <stop offset=".55" stop-color="#6b4527"/>
-      <stop offset="1" stop-color="#513320"/>
-    </linearGradient>
-
-    <!-- 서 있는 개 (측면, 왼쪽을 봄) — 로컬 120×118 -->
-    <g id="dogStand" fill="#160f0a">
-      <ellipse cx="66" cy="60" rx="34" ry="20"/>
-      <path d="M36 56q-9-15 2-26 10-10 21-5l6 19z"/>
-      <circle cx="32" cy="33" r="15"/>
-      <path d="M19 34q-13 2-15 9 0 7 9 6l12-4z"/>
-      <path d="M37 20q4-14 13-12 4 7-2 17z"/>
-      <path d="M27 19q-3-13-11-12-4 7 2 16z"/>
-      <rect x="40" y="72" width="10" height="40" rx="5"/>
-      <rect x="55" y="74" width="10" height="38" rx="5"/>
-      <rect x="78" y="72" width="10" height="40" rx="5"/>
-      <rect x="91" y="74" width="10" height="38" rx="5"/>
-      <path d="M99 50q19-6 21-23-3-5-9-2-4 13-17 17z"/>
-    </g>
-
-    <!-- 앉아 있는 개 — 로컬 110×112 -->
-    <g id="dogSit" fill="#1d140d">
-      <path d="M31 110q-7-42 15-59 17-13 32-2 13 11 10 28l5 33z"/>
-      <circle cx="55" cy="33" r="16"/>
-      <path d="M41 35q-13 2-14 10 1 7 10 5l12-5z"/>
-      <path d="M60 19q4-14 13-12 4 7-1 17z"/>
-      <path d="M50 18q-3-13-12-12-3 7 3 16z"/>
-      <rect x="36" y="86" width="11" height="26" rx="5"/>
-      <rect x="70" y="88" width="11" height="24" rx="5"/>
-    </g>
-
-    <!-- 세로 나무 판자 울타리 — 심판이 "개 아님"으로 잡아내는 그 구조물 -->
-    <g id="fence">
-      <rect x="2" y="24" width="146" height="13" rx="3" fill="#4a2f1c"/>
-      <rect x="2" y="88" width="146" height="13" rx="3" fill="#4a2f1c"/>
-      <g fill="url(#woodG)">
-        <rect x="6" y="0" width="26" height="138" rx="3"/>
-        <rect x="44" y="5" width="26" height="133" rx="3"/>
-        <rect x="82" y="0" width="26" height="138" rx="3"/>
-        <rect x="120" y="6" width="26" height="132" rx="3"/>
-      </g>
-    </g>
-
-    <!-- 비디오 추적 설명용 장면 (900×420) -->
-    <g id="videoPhoto">
-      <rect width="900" height="420" fill="url(#skyG2)"/>
-      <circle cx="205" cy="98" r="86" fill="url(#sunG2)" opacity=".85"/>
-      <circle cx="205" cy="98" r="27" fill="#ffe9c4"/>
-      <path d="M0 268q150-52 290-14 130 35 250 6 150-36 360 12v40H0z" fill="#1a2440" opacity=".9"/>
-      <path d="M0 288q190-34 330 2 120 30 250 4 130-26 320 10v34H0z" fill="#141d2f" opacity=".95"/>
-      <rect y="296" width="900" height="124" fill="url(#groundG)"/>
-      <g stroke="#4d5f2a" stroke-width="2" stroke-linecap="round" opacity=".5">
-        <path d="M40 330v-13M74 342v-15M120 326v-11M300 348v-16M352 332v-12M410 352v-14
-                 M560 336v-12M620 356v-16M690 330v-11M760 348v-15M820 332v-12M866 352v-14"/>
-      </g>
-      <ellipse cx="252" cy="318" rx="76" ry="11" fill="#0b1006" opacity=".55"/>
-      <ellipse cx="478" cy="320" rx="56" ry="9" fill="#0b1006" opacity=".5"/>
-      <ellipse cx="655" cy="326" rx="86" ry="10" fill="#0b1006" opacity=".45"/>
-      <use href="#dogStand" x="188" y="196"/>
-      <use href="#dogSit" x="430" y="210"/>
-      <use href="#fence" x="580" y="186"/>
-    </g>
-
-    <!-- 실제 번들 모델 홀드아웃 샘플. 원본은 docs/deep-pcb-00041030.svg에
-         자급식으로 포함해 GitHub Pages에서도 외부 요청 없이 재현된다. -->
-    <g id="pcbPhoto">
-      <rect width="640" height="640" fill="#fff"/>
-      <image href="deep-pcb-00041030.svg" width="640" height="640"/>
-    </g>
-    <!-- 비교 슬라이더의 900×420 가로 조판 -->
-    <g id="photo">
-      <rect width="900" height="420" fill="#0a0d14"/>
-      <rect x="224" width="452" height="420" fill="#111722"/>
-      <image href="deep-pcb-00041030.svg" x="240" width="420" height="420"/>
-      <g fill="#f5f7fb" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
-        <text x="28" y="52" font-size="12" fill="#8793a8" letter-spacing="1.4">REAL HOLDOUT</text>
-        <text x="28" y="82" font-size="19" font-weight="700">DeepPCB</text>
-        <text x="28" y="106" font-size="13" fill="#aab3c3">00041030_test.jpg</text>
-        <text x="700" y="52" font-size="12" fill="#8793a8" letter-spacing="1.4">GROUND TRUTH</text>
-        <text x="700" y="82" font-size="19" font-weight="700">10 defects</text>
-        <text x="700" y="106" font-size="13" fill="#aab3c3">6 classes</text>
-        <!-- 각주는 y 280~330에 둔다. 아래 띠(y 340~400)는 "after" 레이어의
-             정답 비교 알약 자리다 — 여기까지 내리면 알약이 클래스 목록을 덮는다. -->
-        <text x="28" y="286" font-size="12" fill="#8793a8">번들 모델 평가에 사용</text>
-        <text x="28" y="308" font-size="12" fill="#8793a8">외부 데모 이미지 아님</text>
-        <text x="700" y="286" font-size="12" fill="#8793a8">open · short · spur</text>
-        <text x="700" y="308" font-size="12" fill="#8793a8">copper · pinhole ·</text>
-        <text x="700" y="330" font-size="12" fill="#8793a8">mousebite</text>
-      </g>
-    </g>
-  </defs>
-</svg>
-
-<nav aria-label="주요 탐색">
-  <div class="wrap">
-    <a class="brand" href="#top">
-      <svg width="18" height="18" viewBox="0 0 100 100" aria-hidden="true">
-        <rect x="14" y="22" width="72" height="56" rx="10" fill="none" stroke="currentColor" stroke-width="9"/>
-        <circle cx="50" cy="50" r="8" fill="currentColor"/>
-      </svg>autolabel
-    </a>
+<body id="top">
+  <a class="skip" href="#content">본문으로 이동</a>
+  <nav class="wrap" aria-label="주요 메뉴">
+    <a href="#top" class="brand"><img src="mark.svg" width="34" height="34" alt="">AutoLabel</a>
     <div class="links">
-      <a class="opt" href="#why">왜</a>
-      <a href="#how">작동 방식</a>
-      <a class="opt" href="#judge">문맥 심판</a>
-      <a href="#proof">증거</a>
-      <a href="#start">시작하기</a>
-      <a class="nav-cta" href="https://github.com/Seung-Won-Yu/autolabel" aria-label="autolabel GitHub 저장소 열기">GitHub ↗</a>
+      <a href="#runtime">실행 환경</a><a href="#how">구현과 판단</a><a href="#why">검수 예시</a><a href="#proof">검증 결과</a><a href="#experiment">검출 실험</a>
     </div>
-  </div>
-</nav>
-
-<main id="content">
-<!-- ══ 히어로 ══ -->
-<header class="hero" id="top">
-  <div class="wrap">
-    <div class="hero-flow rise d1" aria-label="제품 흐름">
-      <span>모델 초안</span><i aria-hidden="true"></i><span>예외 검수</span><i aria-hidden="true"></i><span>자동 학습</span>
-    </div>
-    <h1 class="rise d1">라벨링,<br><span class="grad">대부분은 기계가.</span></h1>
-    <p class="tagline rise d2">이미지 폴더를 넣으면 모델이 먼저 라벨을 만들고,<br>사람은 틀린 것만 고친다. 승인할수록 다음 초안은 더 정확해진다.</p>
-    <div class="badges rise d3">
-      <span class="pill">기본 경로 100% 로컬</span><span class="pill">필수 API 키 없음</span>
-      <span class="pill">Apple Silicon 최적화</span><span class="pill">COCO · YOLO 출력</span>
-    </div>
-    <div class="cta rise d4">
-      <a class="btn primary" href="#start">설치부터 시작 →</a>
-      <a class="btn ghost" href="https://github.com/Seung-Won-Yu/autolabel">GitHub 저장소 ↗</a>
-    </div>
-    <div class="band rise d5">
-      <div><b>0.995</b><span>문서 서명 제로샷 mAP50</span></div>
-      <div><b>0.8<small>초</small></b><span>장당 박스 오토라벨</span></div>
-      <div><b>137</b><span>회귀 테스트 통과</span></div>
-      <div><b>0</b><span>필수 클라우드 의존</span></div>
-    </div>
-  </div>
-
-  <div class="stage rise d6">
-      <div class="window" id="mockup" role="img"
-         aria-label="실제 DeepPCB 홀드아웃에 번들 모델을 실행한 autolabel 화면 재현: 왼쪽 이미지 목록, 가운데 자동 박스가 그려진 캔버스, 오른쪽 정답 비교 결과">
-      <div class="titlebar">
-        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-        <span class="name">autolabel — pcb-defect</span>
-        <span class="prog">샘플 1/10</span>
+    <a class="github" href="https://github.com/Seung-Won-Yu/autolabel">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+  <main id="content">
+    <header class="wrap overview" id="overview">
+      <div>
+        <p class="kicker">개인 프로젝트　2026.07 – 08 · 2026.12 재평가</p>
+        <h1>이미지 자동 라벨링과<br>YOLO 재학습</h1>
+        <p class="lead">사진마다 같은 물체에 박스를 그리는 일을 줄이고 싶었습니다. 범용 모델이 놓친 물체를 직접 표시하고, 승인한 라벨이 쌓이면 전용 모델을 학습해 다음 사진에 쓰는 앱을 만들었습니다.</p>
+        <dl class="facts">
+          <div><dt>구현</dt><dd>검수 화면, 예측과 수정본 저장, 학습 데이터 분할, 모델 비교와 교체</dd></div>
+          <div><dt>환경</dt><dd>Apple Silicon Mac · 로컬 웹 앱<br>로컬 GPU 학습 또는 Google Colab</dd></div>
+        </dl>
+        <a href="#runtime">실행 환경과 데이터 흐름 ↓</a>
       </div>
-      <div class="app">
-        <!-- 좌: 목록 -->
-        <div class="side">
-          <div class="todo">
-            <em>실제 홀드아웃 검수</em><b>초안 10개 확인</b>
-            <span>6개 일치 · 4개 수정/삭제 후보</span>
+      <figure class="product">
+        <a href="workspace.png"><img src="workspace.png" alt="실제 AutoLabel 검수 화면. 왼쪽에 검수 목록과 학습센터, 가운데에 편집 캔버스, 오른쪽에 모델별 검출 후보가 있습니다." width="1440" height="900" fetchpriority="high"></a>
+        <figcaption class="note">Mac에서 실행한 검수 화면 · 강아지 앞부분을 중복 검출한 후보가 오른쪽 첫 줄에 있습니다. <a href="workspace.png">크게 보기 ↗</a></figcaption>
+      </figure>
+    </header>
+
+    <section class="tint" id="runtime">
+      <div class="wrap section runtime">
+        <div>
+          <p class="kicker">실행 환경</p>
+          <h2>Mac 한 대에서 검수부터 학습까지</h2>
+          <p>브라우저와 API, 데이터베이스가 모두 같은 Mac에서 돌아갑니다. 기본 작업에는 별도의 서버 컴퓨터나 Colab 계정이 필요하지 않습니다.</p>
+          <a href="#start">설치 조건과 실행 명령 ↓</a>
+        </div>
+        <dl>
+          <div><dt>브라우저 <span>React · Konva</span></dt>
+            <dd>박스와 마스크를 편집하고 승인합니다. 클릭으로 마스크를 보정할 때는 서버에서 받은 이미지 특징을 브라우저의 ONNX 디코더로 처리합니다.</dd></div>
+          <div><dt>로컬 서버 <span>FastAPI · SQLite</span></dt>
+            <dd>이미지를 분석하고 모델 예측과 수정한 라벨을 따로 저장합니다. Grounding DINO와 YOLO 추론은 Mac GPU를 우선 쓰고, 사용할 수 없으면 CPU에서 실행합니다.</dd></div>
+          <div><dt>로컬 학습 <span>PyTorch · MPS</span></dt>
+            <dd>별도 프로세스에서 승인 이미지로 YOLO를 학습합니다. 학습 중에도 검수 화면에서 진행률을 볼 수 있습니다. 현재 로컬 학습에는 Apple GPU 가속(MPS)이 필요합니다.</dd></div>
+          <div><dt>외부 학습 <span>Colab GPU · 선택</span></dt>
+            <dd>앱에서 받은 노트북을 Colab에서 열고 승인 데이터 ZIP을 직접 올립니다. 학습 후 가중치와 성능표를 담은 ZIP을 다시 앱으로 가져와 적용 여부를 정합니다.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="wrap section decisions" id="how">
+      <p class="kicker">구현과 판단</p>
+      <h2>검수한 결과를 다음 사진에 어떻게 쓸까?</h2>
+      <ol class="steps">
+        <li><span>01</span><h3>모델의 원본 예측 보존</h3>
+          <p>Grounding DINO로 초안을 만들고, SAM 3 가중치가 있으면 두 모델의 예측을 비교합니다. 한쪽만 찾은 물체를 먼저 보여주고, 사람이 고친 뒤에도 두 모델의 원본을 남겼습니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/server/foundation.py">예측 저장과 비교 코드 ↗</a>
+        </li>
+        <li><span>02</span><h3>승인한 사진만 학습에 사용</h3>
+          <p>회로기판의 작은 결함은 이름만으로 잘 잡히지 않았습니다. 직접 수정한 사진으로 전용 모델을 학습하되, 같은 영상의 프레임은 한 그룹으로 묶어 학습과 평가에 섞이지 않게 했습니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/server/train.py">데이터 분할 코드 ↗</a>
+        </li>
+        <li><span>03</span><h3>새 모델과 기존 모델 비교</h3>
+          <p>승인 사진이 늘면 검증 사진도 달라집니다. 지난 기록과 새 점수를 바로 비교하지 않고, 기존 모델도 같은 검증 사진으로 다시 평가한 뒤 다음 오토라벨에 쓸 모델을 정했습니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/server/train_worker.py">모델 교체 코드 ↗</a>
+        </li>
+      </ol>
+      <div class="incident">
+        <h3>평가 점수는 0.865인데 화면에는 후보가 0개였습니다.</h3>
+        <p>초기 회로기판 실험에서 예측의 순위는 좋았지만 검출 점수가 모두 0.01대였습니다. 화면의 기본 기준인 0.30을 넘긴 박스가 없어, 높은 mAP50이 실제 검수로 이어지지 않았습니다.</p>
+        <p>이후에는 같은 검증 사진으로 학습 중 최고 점수 모델과 마지막 모델을 다시 비교했습니다. 결함 종류별로 정밀도와 재현율의 균형이 좋은 기준을 저장하고, 그때의 F1 점수도 모델 선택에 반영했습니다.</p>
+        <p class="note">이전 학습 기록입니다. 아래의 회로기판 500장 실험은 배포 모델 하나의 설정을 바꾼 별도 평가입니다.</p>
+      </div>
+    </section>
+
+    <section class="wrap hero" id="why">
+      <div class="intro">
+        <p class="kicker">검수 예시</p>
+        <h2>한 모델만 찾은 물체는 어떻게 처리했을까?</h2>
+        <p class="lead">강아지의 앞부분은 중복이었지만 카페 사진의 커피잔은 정답이었습니다. 그래서 한쪽만 찾은 박스는 지우지 않고 먼저 검수하도록 남겼습니다.</p>
+        <div class="case">
+          <h3 id="question">강아지 한 마리에 검출 박스 두 개</h3>
+          <p id="reason">Grounding DINO가 앞다리와 머리를 별도 객체로 검출했습니다.</p>
+        </div>
+        <div class="actions interactive">
+          <button id="step" class="primary">중복 박스 지우기</button>
+          <a href="#experiment">PCB 검출 실험 <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="note" id="progress" role="status">저장한 예측을 재생합니다. 체험 중에는 학습하지 않습니다.</p>
+        <div class="exports" hidden>
+          <a download href="fetch.webp">원본 사진</a><a download href="examples/fetch.txt">YOLO TXT</a><a download href="examples/reviewed.json">COCO 3장</a>
+        </div>
+      </div>
+      <figure id="mockup">
+        <div class="views interactive" role="group" aria-label="모델별 예측">
+          <button data-view="merged" aria-pressed="true">통합 검수</button>
+          <button data-view="sam3" aria-pressed="false">SAM 3</button>
+          <button data-view="gdino" aria-pressed="false">Grounding DINO</button>
+        </div>
+        <div class="scene" id="cmp">
+          <img id="photo" alt="공중으로 뛰어오른 강아지 한 마리와 축구공 하나" src="fetch.webp" width="1536" height="1024">
+          <div id="boxes" aria-hidden="true"></div>
+          <noscript><img class="fallback" src="review-example.webp" alt="강아지 앞부분에 중복 박스가 있습니다."></noscript>
+        </div>
+        <figcaption>
+          <div class="toolbar interactive">
+            <div id="samples" role="group" aria-label="예시 사진">
+              <button aria-label="강아지와 축구공" aria-pressed="true"><img src="fetch.webp" alt=""></button>
+              <button aria-label="자동차와 자전거" aria-pressed="false"><img src="street.webp" alt=""></button>
+              <button aria-label="크루아상과 커피잔" aria-pressed="false"><img src="cafe.webp" alt=""></button>
+            </div>
+            <button id="original" aria-pressed="false">원본 보기</button>
           </div>
-          <div class="chips">
-            <span class="fchip">전체</span><span class="fchip">일치 6</span>
-            <span class="fchip on">검수 4</span><span class="fchip">저신뢰</span>
+          <p class="note">생성 이미지에 두 모델을 실행해 저장한 예측입니다. 이 페이지에서는 새로 추론하거나 학습하지 않습니다.</p>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="tint">
+      <div class="wrap review-log">
+        <h2>예시 사진 세 장에서 후보 11개 중 6개를 승인했습니다.</h2>
+        <p>강아지·자동차·빵의 중복 박스 5개를 삭제하고 SAM 3만 찾은 커피잔은 남겼습니다. 종류별 정답이 하나씩이라 특정 모델 추천은 보류했습니다. 세 장으로 두 모델의 일반적인 성능을 판단할 수는 없습니다.</p>
+        <a href="model-comparison.png">앱에서 집계한 모델별 오탐과 누락 보기 ↗</a>
+        <details id="judge">
+          <summary>두 모델에 서로 다른 물체를 찾게 했다면 어떻게 비교할까?</summary>
+          <p>예를 들어 한쪽에 자동차만, 다른 쪽에 자전거만 요청했다면 자동차를 찾은 모델이 자전거를 놓친 것은 아닙니다. 두 모델이 같은 물체 목록과 검색어, 검출 기준으로 모두 검색한 배치만 비교에 사용합니다.</p>
+          <p>전용 모델이 없고 두 엔진을 쓸 수 있으면 첫 30장을 함께 분석합니다. 이후에는 승인 기록을 바탕으로 물체별 엔진을 고르고, 10장마다 한 장씩 다시 비교합니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/server/ensemble.py">후보 병합과 실행 주기 코드 ↗</a>
+        </details>
+      </div>
+    </section>
+    <section class="wrap section" id="proof">
+      <p class="kicker">검증 결과 &nbsp; / &nbsp; 01 &nbsp; 철강 표면 검사</p>
+      <h2>평균은 통과했지만, 미세 균열을 놓쳤습니다.</h2>
+      <div class="evidence">
+        <div>
+          <p>철강 결함 6종을 찾는 모델의 전체 점수는 <strong>0.524</strong>로 적용 기준인 0.30을 넘었습니다. 하지만 미세 균열은 <strong>0.064</strong>로 유형별 최소 기준인 0.10에 미치지 못했습니다.</p>
+          <p>AutoLabel은 이 모델을 비활성 상태로 저장했습니다. 검수자는 모델을 교체하기 전에 미세 균열 사진과 정답 박스부터 보강할 수 있습니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/tests/test_api.py">모델 적용 차단 테스트 ↗</a>
+        </div>
+        <figure class="chart">
+          <figcaption>결함 유형별 AP50 <b>자동 적용 보류</b></figcaption>
+          <ul>
+            <li class="weak">미세 균열 <span style="--width:6.4%"></span><strong>0.064</strong></li>
+            <li>압연 자국 <span style="--width:56.3%"></span>0.563</li>
+            <li>이물질 <span style="--width:59.5%"></span>0.595</li>
+            <li>얼룩 <span style="--width:60.7%"></span>0.607</li>
+            <li>긁힘 <span style="--width:61.9%"></span>0.619</li>
+            <li>패임 <span style="--width:69.5%"></span>0.695</li>
+          </ul>
+          <p class="note">NEU 표면 결함 · 학습 70장, 검증 30장, 테스트 20장<br>저장된 Colab 실험 기록입니다. 미세 균열 정답은 8개입니다.</p>
+        </figure>
+      </div>
+
+      <div class="second" id="experiment">
+        <p class="kicker">검증 결과 &nbsp; / &nbsp; 02 &nbsp; 회로기판 검사</p>
+        <h2>결함을 더 찾으면 검수량은 얼마나 늘까요?</h2>
+        <p class="experiment-intro">DeepPCB 500장에 같은 YOLO11n 모델을 실행했습니다. 아래 수치는 재학습 전후가 아니라 검출 설정에 따른 차이입니다.</p>
+        <section class="experiment" id="lab" hidden aria-label="회로기판 후보 분석">
+          <div class="lab-controls">
+            <label for="defect">결함 종류</label>
+            <select id="defect">
+              <option value="all">전체 6종</option>
+              <option value="open">단선 · open</option><option value="short">합선 · short</option>
+              <option value="mousebite">가장자리 손상 · mousebite</option><option value="spur">돌기 · spur</option>
+              <option value="copper">잔여 구리 · copper</option><option value="pinhole">미세 구멍 · pinhole</option>
+            </select>
+            <label for="threshold">최소 검출 점수 <output id="threshold-value" for="threshold"></output></label>
+            <input type="range" id="threshold" min="0.05" max="0.80" step="0.05" value="0.10">
+            <div class="ends"><span>0.05</span><span>0.80</span></div>
+            <label class="tta"><input type="checkbox" id="augment" checked> 변형 이미지 반복 추론 (TTA)</label>
+            <div class="presets">
+              <button data-preset="standard">기본 설정</button>
+              <button data-preset="tta">누락 최소화</button>
+            </div>
           </div>
-          <div class="thumb sel"><i></i><div class="t"><b>00041030_test.jpg</b><span class="f">10개 · 검수 4</span></div></div>
-          <div class="thumb"><i></i><div class="t"><b>00041031_test.jpg</b><span>모델 초안 완료</span></div></div>
-          <div class="thumb"><i></i><div class="t"><b>00041032_test.jpg</b><span>모델 초안 완료</span></div></div>
-          <div class="thumb"><i></i><div class="t"><b>00041033_test.jpg</b><span>모델 초안 완료</span></div></div>
-          <div class="thumb"><i></i><div class="t"><b>00041034_test.jpg</b><span>모델 초안 완료</span></div></div>
+          <div class="lab-result">
+            <div class="lab-head"><strong id="scope"></strong><span>기본 설정 대비</span></div>
+            <div class="tracks" id="tracks"></div>
+            <p id="impact" role="status"></p>
+            <p class="note">막대는 기본 설정과 선택한 설정 중 더 큰 후보 수를 기준으로 표시합니다. 각 구간의 숫자는 박스 수입니다.</p>
+          </div>
+        </section>
+        <div class="evidence">
+          <div>
+            <h3>추가 검출 664개의 출처</h3>
+            <p>검출 기준을 0.30에서 0.10으로 낮추면 523개를 더 맞힙니다. 같은 0.10에서 반복 추론을 켜면 141개가 더 늘어납니다. 두 변경을 합치면 오탐도 2,374개 늘어납니다.</p>
+            <p>오탐을 검수할 시간이 부족할 때는 기본 설정이, 놓치면 비용이 큰 결함을 검사할 때는 누락 최소화 설정이 유리할 수 있습니다.</p>
+            <a href="deeppcb-evaluation.json">평가 원본 JSON</a> · <a href="pcb-sweep.js" download>조건별 집계</a> · <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/release/README.md">재현 방법 ↗</a>
+          </div>
+          <div>
+            <table>
+              <caption>DeepPCB 테스트 500장 · YOLO11n</caption>
+              <thead><tr><th scope="col">검수 항목</th><th scope="col">기본</th><th scope="col">누락 최소화</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">검토할 후보</th><td>1,501</td><td>4,539</td></tr>
+                <tr><th scope="row">정답과 일치</th><td>944</td><td>1,608</td></tr>
+                <tr><th scope="row">오탐</th><td>557</td><td>2,931</td></tr>
+                <tr><th scope="row">놓친 결함</th><td>2,196</td><td>1,532</td></tr>
+                <tr><th scope="row">재현율</th><td>30.1%</td><td>51.2%</td></tr>
+              </tbody>
+            </table>
+            <p class="note">정답 박스와 같은 유형이고 겹침 비율(IoU)이 0.5 이상인 예측을 일대일로 셌습니다. 후보 수는 작업 시간이나 클릭 횟수가 아닙니다.</p>
+          </div>
         </div>
-
-        <!-- 중: 캔버스 -->
-        <div class="canvas">
-          <!-- 실제 640×640 홀드아웃과 실추론 좌표를 그대로 쓴다. -->
-          <svg viewBox="0 0 640 640" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-            <use href="#pcbPhoto"/>
-            <!-- 스캔 라인 -->
-            <rect class="mk-scan" x="0" y="0" width="4" height="640" fill="#7fd4ff" opacity=".9"/>
-            <!-- 번들 모델 실제 출력: 파란 계열은 정답 일치, 빨강은 검수 후보 -->
-            <g fill="none" stroke-width="4">
-              <rect class="mk-box" x="325.1" y="191.6" width="34.4" height="54.9" rx="5" stroke="#2997ff"/>
-              <rect class="mk-box b2" x="506.7" y="373.8" width="38.6" height="57.4" rx="5" stroke="#ff9f0a"/>
-              <rect class="mk-box b3" x="400" y="409.9" width="34.7" height="36.3" rx="5" stroke="#32d74b"/>
-              <rect x="172.7" y="59.1" width="33.9" height="29.4" rx="5" stroke="#64d2ff"/>
-              <rect x="57.2" y="152.5" width="19.7" height="26.8" rx="5" stroke="#32d74b"/>
-              <rect x="208.9" y="119.2" width="41.5" height="38.4" rx="5" stroke="#ff9f0a"/>
-              <rect x="171.9" y="369.6" width="51.3" height="36" rx="5" stroke="#ff453a"/>
-              <rect x="55" y="465" width="33" height="30.4" rx="5" stroke="#ff453a"/>
-            </g>
-            <!-- 라벨 -->
-            <g class="mono" font-size="14" font-weight="700">
-              <g class="mk-lab">
-                <rect x="325" y="166" width="104" height="23" rx="5" fill="#2997ff"/>
-                <text x="332" y="182.5" fill="#fff">short 0.84</text>
-              </g>
-              <g class="mk-lab l2">
-                <rect x="506" y="348" width="112" height="23" rx="5" fill="#ff9f0a"/>
-                <text x="513" y="364.5" fill="#111">copper 0.83</text>
-              </g>
-              <g class="mk-lab l3">
-                <rect x="172" y="34" width="136" height="23" rx="5" fill="#64d2ff"/>
-                <text x="179" y="50.5" fill="#07131c">mousebite 0.56</text>
-              </g>
-            </g>
-            <!-- 홀드아웃 정답 비교 칩 -->
-            <g class="mk-chip">
-              <circle cx="359" cy="192" r="14" fill="#32d74b"/>
-              <path d="M353 192l4.5 4.5 8-9" stroke="#0b1a0e" stroke-width="2.6" fill="none"
-                    stroke-linecap="round" stroke-linejoin="round"/>
-            </g>
-            <g class="mk-chip c2">
-              <circle cx="545" cy="374" r="14" fill="#32d74b"/>
-              <path d="M539 374l4.5 4.5 8-9" stroke="#0b1a0e" stroke-width="2.6" fill="none"
-                    stroke-linecap="round" stroke-linejoin="round"/>
-            </g>
-            <g class="mk-chip c3">
-              <circle cx="223" cy="370" r="14" fill="#ff453a"/>
-              <path d="M218 365l10 10M228 365l-10 10" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
-            </g>
-          </svg>
+        <details>
+          <summary>어떤 데이터와 기준으로 평가했나요?</summary>
+          <div class="method">
+            <figure>
+              <img src="deep-pcb-00041030.svg" width="160" height="160" alt="회로기판 결함 예시" loading="lazy">
+              <figcaption class="note">DeepPCB 예시 · <a href="DeepPCB-LICENSE.txt">MIT</a></figcaption>
+            </figure>
+            <div>
+              <p>철강 사례에서 AP50은 정답과의 겹침이 0.5 이상일 때 한 유형을 얼마나 잘 찾는지 평가한 점수입니다. mAP50은 유형별 점수의 평균입니다. 표본이 작아 다른 현장에서 같은 성능을 보장하지 않습니다.</p>
+              <p>회로기판은 승인 이미지 42장으로 학습한 배포 모델과 DeepPCB의 공개 테스트 목록을 사용했습니다. 학습 당시 이미지 목록이 없어 두 데이터의 중복 여부는 확인하지 못했습니다. 실험 도구는 저장한 예측을 16개 기준으로 집계한 결과입니다. 실제 앱 설정을 바꾸거나 다시 학습하지 않습니다.</p>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+    <section class="tint" id="start">
+      <div class="section wrap evidence">
+        <div>
+          <p class="kicker">재현 방법</p>
+          <h2>로컬 앱 실행 조건</h2>
+          <p>Apple Silicon Mac에서 Python 3.11과 Node.js 20.20.2로 확인했습니다. 실행 스크립트가 검수 화면(5173)과 API(8899)를 함께 시작합니다.</p>
+          <a href="https://github.com/Seung-Won-Yu/autolabel#설치와-첫-검수">설치와 예시 데이터 구성 ↗</a>
         </div>
-
-        <!-- 우: 어노테이션 + 판정 -->
-        <div class="panel">
-          <h4>어노테이션 (10)</h4>
-          <div class="arow live"><span class="n">1</span><span class="cls">short</span>
-            <span class="cf">0.84</span><span class="vchip p">✓</span></div>
-          <div class="arow live"><span class="n">2</span><span class="cls">copper</span>
-            <span class="cf">0.83</span><span class="vchip p">✓</span></div>
-          <div class="arow live"><span class="n">3</span><span class="cls">pinhole</span>
-            <span class="cf">0.62</span><span class="vchip p">✓</span></div>
-          <div class="arow live"><span class="n">4</span><span class="cls">mousebite</span>
-            <span class="cf">0.56</span><span class="vchip p">✓</span></div>
-          <p class="hint">홀드아웃 비교: 6개 일치 · 중복/오분류/오탐 4개는 사람이 검수</p>
-          <p class="hint" style="margin-top:14px">
-            <kbd>A</kbd> 승인 · <kbd>X</kbd> 거부<br><kbd>←→</kbd> 이동 · <kbd>⌘Z</kbd> 되돌리기</p>
-        </div>
-      </div>
-    </div>
-    <p class="caption">실제 DeepPCB 홀드아웃 + 번들 모델 추론 결과 — 앱 레이아웃만 재현한 도식</p>
-  </div>
-</header>
-
-<!-- ══ 왜 ══ -->
-<section class="alt" id="why">
-  <div class="wrap">
-    <span class="eyebrow reveal">문제</span>
-    <h2 class="reveal">사람이 전부 그리던 순서를<br>기계가 먼저 그리도록 뒤집었다</h2>
-    <p class="lede reveal">그런데 기존 도구는 사람이 그리는 화면을 먼저 주고 오토라벨을 부가 기능으로 둔다.
-      순서가 거꾸로다. 슬라이더를 끌어 차이를 보라.</p>
-
-    <div class="compare reveal" id="cmp" style="--p:50%">
-      <span class="tag l">실제 원본</span><span class="tag r">실제 모델 초안</span>
-      <!-- 전: 원본 -->
-      <svg viewBox="0 0 900 420" aria-hidden="true"><use href="#photo"/></svg>
-      <!-- 후: 같은 장면 + 자동 라벨 + 판정 (목업과 동일 좌표) -->
-      <div class="after" aria-hidden="true">
-        <svg viewBox="0 0 900 420">
-          <use href="#photo"/>
-          <g fill="none" stroke-width="3">
-            <rect x="453.3" y="125.7" width="22.6" height="36" rx="4" stroke="#2997ff"/>
-            <rect x="572.5" y="245.3" width="25.3" height="37.7" rx="4" stroke="#ff9f0a"/>
-            <rect x="502.5" y="269" width="22.8" height="23.8" rx="4" stroke="#32d74b"/>
-            <rect x="353.3" y="38.8" width="22.2" height="19.3" rx="4" stroke="#64d2ff"/>
-            <rect x="277.5" y="100.1" width="12.9" height="17.6" rx="4" stroke="#32d74b"/>
-            <rect x="377.1" y="78.2" width="27.2" height="25.2" rx="4" stroke="#ff9f0a"/>
-            <rect x="352.8" y="242.6" width="33.7" height="23.6" rx="4" stroke="#ff453a"/>
-            <rect x="276.1" y="305.2" width="21.7" height="19.9" rx="4" stroke="#ff453a"/>
-          </g>
-          <g class="mono" font-size="12" font-weight="700">
-            <rect x="452" y="105" width="82" height="18" rx="4" fill="#2997ff"/>
-            <text x="458" y="118.5" fill="#fff">short .84</text>
-            <rect x="552" y="286" width="92" height="18" rx="4" fill="#ff9f0a"/>
-            <text x="558" y="299.5" fill="#111">copper .83</text>
-            <rect x="328" y="19" width="112" height="18" rx="4" fill="#64d2ff"/>
-            <text x="334" y="32.5" fill="#07131c">mousebite .56</text>
-          </g>
-          <!-- 실측 평가 결과를 장면 안에서 바로 읽히게. 알약은 슬라이더 기본
-               위치(x=450)보다 오른쪽에서 시작해야 첫 화면에서 문장이 잘리지
-               않는다. 폭도 텍스트에 맞춘다 — 남는 폭이 각주를 덮었다. -->
-          <g>
-            <rect x="462" y="352" width="272" height="34" rx="9" fill="rgba(8,10,16,.84)"/>
-            <text x="478" y="374" font-size="14" fill="#dce7ff">정답 비교 — 6개 일치 · 4개 수정/삭제 후보</text>
-          </g>
-        </svg>
-      </div>
-      <div class="divider" aria-hidden="true"></div>
-      <div class="knob" id="knob" role="slider" tabindex="0" aria-label="비교 슬라이더"
-           aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-          <path d="M9 6 4 12l5 6M15 6l5 6-5 6"/>
-        </svg>
-      </div>
-    </div>
-
-    <div class="grid g3 stagger">
-      <div class="card reveal" style="--i:0">
-        <div class="ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div>
-        <h3>말로 찾는다</h3>
-        <p>클래스 이름과 검출 프롬프트를 분리해 적는다. 도메인이 바뀌어도 코드가 아니라 설정만 바뀐다.</p>
-        <div class="kv">예시 박스 1개로 유사 객체 전부 · SAM 클릭으로 마스크</div>
-      </div>
-      <div class="card reveal" style="--i:1">
-        <div class="ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></div>
-        <h3>검증된 예외만 본다</h3>
-        <p>홀드아웃과 클래스별 정밀도 검증을 통과한 초안만 자동 승인한다. 나머지와 심판의 위반·불확실은 사람에게 온다.</p>
-        <div class="kv"><kbd>A</kbd> 승인 · <kbd>X</kbd> 거부 · <kbd>⌘Z</kbd>는 이미지를 건너서도 되돌린다</div>
-      </div>
-      <div class="card reveal" style="--i:2">
-        <div class="ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg></div>
-        <h3>쓸수록 좋아진다</h3>
-        <p>승인 라벨로 전용 모델을 자동 학습하고, 홀드아웃에서 기존 모델을 이길 때만 교체한다. 지면 조용히 폐기.</p>
-        <div class="kv">실측: 60장 도전 모델이 열세로 <b>승격 거부</b> — 게이트 실작동</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ══ 작동 방식 ══ -->
-<section id="how">
-  <div class="wrap">
-    <span class="eyebrow reveal">작동 방식</span>
-    <h2 class="reveal">라벨링할수록<br>라벨링이 쉬워진다</h2>
-    <p class="lede reveal">사람이 승인한 라벨이 다음 라운드의 교사가 된다. 이 고리가 도구의 심장이다.</p>
-
-    <div class="tl reveal" id="tl">
-      <div class="step">
-        <div class="dot">1</div>
-        <h3>투입 — 복사 없이 연결까지</h3>
-        <p>이미지 업로드, 기존 폴더 연결(복사 없음, 기존 COCO·YOLO 라벨 흡수), 또는 비디오 임포트.</p>
-        <div class="kv">비디오는 프레임 추출 + 메모리 전파 트래킹으로 <b>프레임별 초안</b>까지 자동</div>
-      </div>
-      <div class="step">
-        <div class="dot">2</div>
-        <h3>자동 초안 — 두 엔진을 먼저 견준다</h3>
-        <p>전용 모델이 없으면 SAM 3와 Grounding DINO를 앞 30장 교차 실행해 비교 표본을 만든다.
-          승인 정답이 쌓이면 클래스마다 검수 비용이 적었던 엔진 또는 둘의 합의를 자동 선택한다.</p>
-        <div class="kv">경로가 정해진 뒤에도 <b>10장에 1장은 두 엔진을 다시</b> 돌려 근거를 갱신 · SAM 3가 없으면 Grounding DINO(+SAM 마스크)</div>
-      </div>
-      <div class="step">
-        <div class="dot">3</div>
-        <h3>문맥 심판 — 기준으로 판정</h3>
-        <p>“사고에 연루된 차량만” 같은 판정은 검출 모델이 못 푼다. 기준문을 읽는 VLM이
-          박스마다 근거를 달아 예비 판정한다.</p>
-        <div class="kv">같은 기준 재실행은 <b>캐시로 비용 0</b> · 24px 미만 박스는 묻지 않고 보류</div>
-      </div>
-      <div class="step">
-        <div class="dot">4</div>
-        <h3>리뷰 — 예외 확인</h3>
-        <p>위반·불확실·저신뢰 순으로 정렬해 보여준다. 고신뢰 이미지는 미리보기를 확인하고 한 번에 승인.</p>
-        <div class="kv">통계적 배치 검수로 전수 대신 <b>필요한 만큼만</b> 검사</div>
-      </div>
-      <div class="step">
-        <div class="dot">5</div>
-        <h3>자동 학습 — 이겨야 교체</h3>
-        <p>승인 8장부터 실험 학습을 시작하고, 데이터가 쌓이면 그룹이 섞이지 않는 train/val/test로 평가한다.
-          현재 모델과 같은 val에서 비교해 이긴 후보만 교체한다.</p>
-        <div class="kv">학습 중 epoch·ETA 표시 · Colab 번들도 성능표를 검증한 뒤 적용</div>
-      </div>
-      <div class="step">
-        <div class="dot">↻</div>
-        <h3>다시 2번으로 — 이번엔 더 정확하게</h3>
-        <p>승급한 전용 모델이 초안 엔진을 대신한다. 초안이 좋아지면 리뷰가 줄고,
-          리뷰가 줄면 더 많이 승인된다.</p>
-        <div class="kv">실측 PCB: 제로샷 ≈0 → 42장 <b>0.571</b> → 300장 <b>0.963</b></div>
-      </div>
-    </div>
-
-    <!-- 비디오: 한 번 잡으면 프레임을 넘어 따라간다 -->
-    <figure class="frames reveal">
-      <figcaption>
-        <b>비디오는 프레임마다 그리지 않는다</b>
-        <span>SAM 3 메모리 전파가 같은 객체를 이어 추적하고, 프레임별 초안 라벨로 저장된다
-          — 같은 객체는 <code>meta.track_id</code>로 묶인다</span>
-      </figcaption>
-      <div class="strip">
-        <div class="frame"><svg viewBox="160 156 260 196" aria-hidden="true"><use href="#videoPhoto"/>
-          <rect x="182" y="190" width="140" height="134" rx="6" fill="none" stroke="#2997ff" stroke-width="3"/>
-          <rect x="182" y="167" width="96" height="20" rx="5" fill="#2997ff"/>
-          <text x="189" y="181.5" class="mono" font-size="13" font-weight="700" fill="#fff">track #1</text>
-        </svg><span>frame 001</span></div>
-        <div class="frame"><svg viewBox="168 156 260 196" aria-hidden="true"><use href="#videoPhoto"/>
-          <rect x="182" y="190" width="140" height="134" rx="6" fill="none" stroke="#2997ff" stroke-width="3"/>
-          <rect x="182" y="167" width="96" height="20" rx="5" fill="#2997ff"/>
-          <text x="189" y="181.5" class="mono" font-size="13" font-weight="700" fill="#fff">track #1</text>
-        </svg><span>frame 004</span></div>
-        <div class="frame"><svg viewBox="176 156 260 196" aria-hidden="true"><use href="#videoPhoto"/>
-          <rect x="182" y="190" width="140" height="134" rx="6" fill="none" stroke="#2997ff" stroke-width="3"/>
-          <rect x="182" y="167" width="96" height="20" rx="5" fill="#2997ff"/>
-          <text x="189" y="181.5" class="mono" font-size="13" font-weight="700" fill="#fff">track #1</text>
-        </svg><span>frame 007</span></div>
-        <div class="frame"><svg viewBox="184 156 260 196" aria-hidden="true"><use href="#videoPhoto"/>
-          <rect x="182" y="190" width="140" height="134" rx="6" fill="none" stroke="#2997ff" stroke-width="3"/>
-          <rect x="182" y="167" width="96" height="20" rx="5" fill="#2997ff"/>
-          <text x="189" y="181.5" class="mono" font-size="13" font-weight="700" fill="#fff">track #1</text>
-        </svg><span>frame 010</span></div>
-      </div>
-      <p class="fnote">실측: 팬 영상 10프레임 → 박스 19개, 한 트랙이 9프레임 연속 유지</p>
-    </figure>
-  </div>
-</section>
-
-<!-- ══ 심판 ══ -->
-<section class="alt" id="judge">
-  <div class="wrap">
-    <span class="eyebrow reveal">차별점</span>
-    <h2 class="reveal">“이 박스가 기준에 맞나”를<br>기계가 먼저 답한다</h2>
-    <p class="lede reveal">검출 모델은 어디에 있는지만 안다. 아래는 실제 판정 출력 그대로 —
-      기준문 한 단락을 쓰고 돌린 결과다.</p>
-
-    <div class="verdicts stagger">
-      <div class="vcard pass reveal" style="--i:0">
-        <div class="top"><span class="tag2 pass">✓ 부합</span><span class="cls mono">dog · conf 0.77</span></div>
-        <blockquote>“빨간 박스 안 주 객체가 곱슬털 개(푸들류)로 dog 라벨에 부합한다”</blockquote>
-        <p class="src">사람이 볼 필요 없음 — 통과</p>
-      </div>
-      <div class="vcard fail reveal" style="--i:1">
-        <div class="top"><span class="tag2 fail">✗ 위반</span><span class="cls mono">dog · conf 0.40</span></div>
-        <blockquote>“빨간 박스 안 주 객체가 개가 아니라 세로 나무 판자(울타리·상자 형태) 구조물이라
-          dog 라벨과 부합하지 않는다”</blockquote>
-        <p class="src">검출기가 흘린 오탐을 심판이 잡아냄</p>
-      </div>
-      <div class="vcard unsure reveal" style="--i:2">
-        <div class="top"><span class="tag2 unsure">? 불확실</span><span class="cls mono">cup · 저해상도</span></div>
-        <blockquote>“이미지 해상도가 낮아 빨간 박스 안 객체가 컵인지 그릇인지 형태를 명확히 구분할 수 없다”</blockquote>
-        <p class="src">거짓 확신 대신 “모른다” — 사람 확인 대상</p>
-      </div>
-    </div>
-
-    <ul class="plain reveal narrow" style="margin-inline:auto">
-      <li><b>비용</b> — Claude Code CLI가 있으면 구독 경로로 무료, API 키가 있으면 Claude API,
-        로컬 Ollama도 가능. 셋 다 없으면 이 기능만 비활성되고 나머지는 정상 동작한다.</li>
-      <li><b>재실행이 공짜</b> — 판정은 기준 해시와 박스 스냅샷을 키로 캐시된다. 고친 박스만 다시 묻는다.</li>
-      <li><b>중단에 안전</b> — 서버를 세 번 강제 재시작한 실측에서 “중단됨”을 정직하게 보고하고,
-        재실행 시 캐시 재사용으로 판정 유실 0.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- ══ 증거 ══ -->
-<section id="proof">
-  <div class="wrap">
-    <span class="eyebrow reveal">증거</span>
-    <h2 class="reveal">숫자로</h2>
-    <p class="lede reveal">전부 고정 홀드아웃 기준 자체 측정치다. M4 Pro · MPS · 단일 머신.</p>
-
-    <div class="grid g3 stagger" style="margin-top:46px">
-      <div class="card reveal" style="--i:0">
-        <span class="metric g">0.995</span>
-        <p><b>문서 서명 제로샷 mAP50</b><br>SAM 3. 같은 데이터에서 기존 경로는 0.000 —
-          라벨 0장으로 시작이 가능해졌다</p>
-      </div>
-      <div class="card reveal" style="--i:1">
-        <span class="metric">0.963</span>
-        <p><b>PCB 결함 (제로샷 완전 실패 도메인)</b><br>≈0 → 승인 42장 0.571 → 300장 0.963.
-          특수 도메인의 정공법</p>
-      </div>
-      <div class="card reveal" style="--i:2">
-        <span class="metric">9<small>/9</small></span>
-        <p><b>정검출 · 오검출 0</b><br>개 9장 + 함정 6장. 개 닮은 인형에도 속지 않았다</p>
-      </div>
-    </div>
-
-    <div class="bars reveal">
-      <p class="cap">문서 서명 도메인 · 같은 데이터, 같은 홀드아웃 (mAP50)</p>
-      <div class="bar-row">
-        <div class="bl"><span class="name">Grounding DINO 제로샷</span><span class="val">0.000</span></div>
-        <div class="track"><div class="fill dim" data-w="1"></div></div>
-      </div>
-      <div class="bar-row">
-        <div class="bl"><span class="name">SAM 3 제로샷</span><span class="val">0.995</span></div>
-        <div class="track"><div class="fill good" data-w="99.5"></div></div>
-      </div>
-      <div class="bar-row">
-        <div class="bl"><span class="name">시드 100장 → 전용 모델</span><span class="val">0.969</span></div>
-        <div class="track"><div class="fill" data-w="96.9"></div></div>
-      </div>
-    </div>
-
-    <div class="tablewrap reveal" role="region" aria-label="autolabel 실측 성능 표" tabindex="0">
-      <table>
-        <thead><tr><th>항목</th><th>수치</th></tr></thead>
-        <tbody>
-          <tr><td>배치 오토라벨 (박스 / 박스+마스크)</td><td>0.8초 / 1.8초 per 장</td></tr>
-          <tr><td>SAM 클릭 보정 (브라우저에서 디코딩)</td><td>클릭당 ~120ms</td></tr>
-          <tr><td>흔한 객체 제로샷 — person 128장</td><td>이미지 단위 61 / 62</td></tr>
-          <tr><td>멀티클래스 제로샷 — cup · bowl · table</td><td>mAP50 0.690</td></tr>
-          <tr><td>비디오 트래킹 — 팬 영상 10프레임</td><td>박스 19개 · 9프레임 연속</td></tr>
-          <tr><td>익스포트 → 재임포트 왕복 (128장)</td><td>460 → 460 박스</td></tr>
-          <tr><td>목록 전송량 (썸네일 캐시 도입 후)</td><td>−97.8%</td></tr>
-          <tr><td>회귀 테스트 — 백엔드 / 프론트(unit+browser)</td><td>88 / 14+35 통과</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="note reveal">핵심 결론: <em>흔한 객체는 첫날부터 자동, 특수 도메인은 수동 수십 장 투자 후 자동.</em></p>
-  </div>
-</section>
-
-<!-- ══ 신뢰 ══ -->
-<section class="alt">
-  <div class="wrap">
-    <span class="eyebrow reveal">신뢰</span>
-    <h2 class="reveal">조용히 틀리지 않는다</h2>
-    <p class="lede reveal">라벨링 도구의 최악은 오류가 아니라 <em>보고되지 않은 오류</em>다.
-      회귀 테스트 137개는 실제 결함과 핵심 경계 조건을 재현해 막는다.</p>
-    <div class="grid g3 stagger">
-      <div class="card reveal" style="--i:0">
-        <h3>완료가 아닌 종료를<br>완료라고 말하지 않는다</h3>
-        <p>서버가 재시작되면 진행 중이던 작업은 “중단됨”으로, 어디까지 처리했는지와 함께 보고된다.
-          절반만 라벨된 데이터를 끝난 줄 알고 넘기는 일이 없다.</p>
-      </div>
-      <div class="card reveal" style="--i:1">
-        <h3>사용자 원본은<br>건드리지 않는다</h3>
-        <p>폴더 연결 임포트는 복사 없이 참조한다. 프로젝트·이미지 삭제는 도구가 만든 파일만 지운다 —
-          연결된 원본 데이터셋은 그대로 남는다.</p>
-      </div>
-      <div class="card reveal" style="--i:2">
-        <h3>부분 실패도<br>세서 알린다</h3>
-        <p>손상 파일 건너뛰기, 온톨로지에 없는 클래스 제외, 이미지 누락 —
-          조용히 통과시키지 않고 개수로 노출한다.</p>
-      </div>
-    </div>
-
-    <p class="lede reveal" style="margin-top:64px">그리고 라벨링에 필요한 나머지 전부</p>
-    <div class="caps reveal">
-      <span class="cap-chip">예시 박스 1개 → 유사 객체 전부</span>
-      <span class="cap-chip">SAM 클릭 마스크</span>
-      <span class="cap-chip">타일링 추론</span>
-      <span class="cap-chip">계층 라벨 (person.head)</span>
-      <span class="cap-chip">프롬프트 실험</span>
-      <span class="cap-chip">SAM 3 · GDINO 교차 시험</span>
-      <span class="cap-chip">검수 기반 클래스 라우팅</span>
-      <span class="cap-chip">누락 라벨 찾기</span>
-      <span class="cap-chip">라벨 의심 랭킹</span>
-      <span class="cap-chip">권장 임계값 자동 계산</span>
-      <span class="cap-chip">능동 샘플 추천</span>
-      <span class="cap-chip">통계적 배치 검수</span>
-      <span class="cap-chip">일괄 승인·거부</span>
-      <span class="cap-chip">100단계 되돌리기</span>
-      <span class="cap-chip">학습 이력·롤백</span>
-      <span class="cap-chip">검증 모델 자동 승인</span>
-      <span class="cap-chip">Colab 모델 번들 검증</span>
-      <span class="cap-chip">COCO · YOLO zip</span>
-    </div>
-  </div>
-</section>
-
-<!-- ══ 시작하기 ══ -->
-<section id="start">
-  <div class="wrap narrow">
-    <span class="eyebrow reveal">시작하기</span>
-    <h2 class="reveal">세 단계면 시작된다</h2>
-    <p class="lede reveal">Apple Silicon Mac · Python 3.11 · Node 20 기준.</p>
-<pre class="reveal"><span class="c"># 1. 저장소 받기</span>
-git clone https://github.com/Seung-Won-Yu/autolabel.git &amp;&amp; cd autolabel
-
-<span class="c"># 2. 최초 1회 — venv · 의존성 · SAM 가중치 · 브라우저 디코더</span>
+        <div>
+          <pre><code>git clone https://github.com/Seung-Won-Yu/autolabel.git
+cd autolabel
 ./setup.sh
-
-<span class="c"># 3. 실행 — 백엔드 + 프론트 동시, 브라우저 자동 오픈</span>
-./start.sh<span class="cursor"></span></pre>
-    <ul class="plain stagger reveal">
-      <li><b>코드를 고쳤다면</b> — <code>./test.sh &amp;&amp; ./test-e2e.sh</code>로 백엔드 88개와
-        프론트 49개(unit 14 + 브라우저 35) 회귀 경로를 확인한다.</li>
-      <li><b>첫 프로젝트</b> — 이름 짓고, 클래스 한 줄 적고, 이미지 던지고, “전체 오토라벨”을 누른다.
-        나머지는 “지금 할 일” 배너가 단계별로 안내한다.</li>
-      <li><b>SAM 3는 선택</b> — <a href="https://huggingface.co/facebook/sam3">facebook/sam3</a> 접근 승인 후
-        <code>models/sam3.pt</code>로 두면 제로샷이 자동 승급된다. 없으면 Grounding DINO + SAM 경로로 동작.</li>
-      <li><b>결과는 어디로든</b> — COCO / YOLO zip은 바로 학습 가능한 구조, 학습된 <code>.pt</code>도 내려받는다.
-        로컬로 감당 안 되는 규모는 Colab 노트북으로.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- ══ FAQ ══ -->
-<section class="alt">
-  <div class="wrap narrow">
-    <span class="eyebrow reveal">솔직한 답</span>
-    <h2 class="reveal">자주 나오는 질문</h2>
-    <div class="faq">
-      <details class="reveal"><summary>정말 무료인가?</summary><div class="body">
-        <p>도구와 로컬 모델(SAM 3 · Grounding DINO · SAM · YOLO)은 전부 로컬 실행이라 사용료가 없다.
-          문맥 심판도 Claude Code CLI가 설치돼 있으면 구독에 포함된 경로로 돌아 별도 과금이 없다.</p>
-        <p>다만 구독 사용량은 소비된다. 완전 무료를 원하면 로컬 Ollama 비전 모델로 바꿀 수 있다
-          (품질은 낮아진다). <code>ANTHROPIC_API_KEY</code>를 넣는 순간부터만 종량 과금이다.</p>
-      </div></details>
-      <details class="reveal"><summary>사람이 아예 안 봐도 되나?</summary><div class="body">
-        <p>아니다. 그리고 그건 어떤 도구도 못 한다 — 라벨의 정답 자체가 프로젝트마다 다르게
-          정의되기 때문이다(“접시는 bowl인가?”는 모델이 아니라 사람이 정한다).</p>
-        <p>이 도구가 겨냥하는 최선은 <em>전수 판독을 예외 확인으로 줄이는 것</em>이다.
-          기준을 글로 적어두면 그 판단을 기계가 먼저 대신하고, 사람은 위반·불확실만 본다.</p>
-      </div></details>
-      <details class="reveal"><summary>내 도메인은 특수한데 될까?</summary><div class="body">
-        <p>텍스트로 설명되는 개념이면 첫날부터 자동에 가깝다(서명 실측 0.995).
-          PCB 미세 결함처럼 제로샷이 완전히 실패하는 도메인은 수동 수십 장이 필요하다 —
-          대신 그 뒤로는 급격히 좋아진다(42장 0.571 → 300장 0.963).</p>
-        <p>첫 3장에서는 SAM 3와 Grounding DINO를 함께 돌려 합의·단독 후보를 보여주고,
-          사람이 승인한 결과로 클래스별 엔진을 보정한다. 그래도 검출률이 낮으면 도구가 다음 수
-          (프롬프트 실험 / 직접 라벨 후 학습)를 지정한다.</p>
-      </div></details>
-      <details class="reveal"><summary>팀에서 같이 쓸 수 있나?</summary><div class="body">
-        <p>지금은 1인 로컬 전제다(SQLite · 단일 프로세스). 여러 사람이 동시에 쓰려면
-          잡 큐와 DB 교체가 필요하고, 그건 로드맵에 남아 있다.</p>
-      </div></details>
-      <details class="reveal"><summary>라이선스는?</summary><div class="body">
-        <p>전용 모델 학습에 쓰는 YOLO 계열은 AGPL-3.0이다. 개인·내부 사용은 무방하지만
-          제품에 실어 배포할 계획이면 교체가 필요하다 — 교체 지점은
-          <code>server/train_worker.py</code> 한 곳으로 격리해 두었다.</p>
-        <p>SAM 3는 Meta의 자체 라이선스(SAM License)를 따른다. 상용·재배포 조건은 원문을 확인할 것.</p>
-      </div></details>
-    </div>
-  </div>
-</section>
-
-<!-- ══ 마무리 ══ -->
-<div class="final">
-  <div class="wrap">
-    <h2 class="reveal">준비됐다면,<br>첫 배치를 돌려보자</h2>
-    <p class="lede reveal">클래스 한 줄 적고, 이미지 폴더를 연결하고, 모델의 초안을 확인한다.</p>
-    <div class="cta reveal">
-      <a class="btn primary" href="https://github.com/Seung-Won-Yu/autolabel">저장소 열기 →</a>
-      <a class="btn ghost" href="https://github.com/Seung-Won-Yu/autolabel/blob/main/README.md">전체 문서</a>
-    </div>
-  </div>
-</div>
-</main>
-
-<footer>
-  <div class="wrap">
-    <p>Segment Anything (1·2·3) · Grounding DINO · PerSAM · Autodistill · Confident Learning ·
-      champion/challenger MLOps 패턴 · DeepPCB</p>
-    <p><a href="https://github.com/Seung-Won-Yu/autolabel">github.com/Seung-Won-Yu/autolabel</a></p>
-    <p>모든 수치는 단일 머신 자체 측정치다. 재현 스크립트는 저장소 <code>scripts/</code>에 있다.</p>
-  </div>
-</footer>
-
-<script>
-(() => {
-  'use strict'
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const fills = [...document.querySelectorAll('.fill')]
-  const rafT = (fn) => { let q = false; return () => { if (q) return; q = true
-    requestAnimationFrame(() => { q = false; fn() }) } }
-
-  /* ── 비교 슬라이더 (포인터 + 키보드) ─────────── */
-  const cmp = document.getElementById('cmp'), knob = document.getElementById('knob')
-  if (cmp) {
-    let p = 50
-    const setP = (v) => {
-      p = Math.max(0, Math.min(100, v))
-      cmp.style.setProperty('--p', p + '%')
-      knob.setAttribute('aria-valuenow', Math.round(p))
-      knob.setAttribute('aria-valuetext', `자동 라벨 영역 ${100 - Math.round(p)}%`)
-    }
-    const fromEvent = (e) => {
-      const r = cmp.getBoundingClientRect()
-      setP(((e.clientX - r.left) / r.width) * 100)
-    }
-    let dragging = false
-    cmp.addEventListener('pointerdown', (e) => { dragging = true; cmp.setPointerCapture(e.pointerId); fromEvent(e) })
-    cmp.addEventListener('pointermove', (e) => { if (dragging) fromEvent(e) })
-    cmp.addEventListener('pointerup', () => { dragging = false })
-    cmp.addEventListener('pointercancel', () => { dragging = false })
-    knob.addEventListener('keydown', (e) => {
-      const step = e.shiftKey ? 10 : 3
-      if (e.key === 'ArrowLeft') { setP(p - step); e.preventDefault() }
-      if (e.key === 'ArrowRight') { setP(p + step); e.preventDefault() }
-      if (e.key === 'Home') { setP(0); e.preventDefault() }
-      if (e.key === 'End') { setP(100); e.preventDefault() }
-    })
-    setP(50)
-  }
-
-  if (reduced) {
-    // 모션 최소화: 바 길이는 JS만 아는 값이라 여기서 확정한다
-    fills.forEach((el) => { el.style.width = el.dataset.w + '%' })
-    document.querySelectorAll('.reveal, tbody').forEach((el) => el.classList.add('in'))
-    document.querySelectorAll('.step').forEach((el) => el.classList.add('lit'))
-    document.getElementById('tl')?.style.setProperty('--fill', '100%')
-    return
-  }
-
-  /* ── 스크롤 리빌 ─────────── */
-  const activate = (el) => {
-    el.classList.add('in')
-    el.querySelectorAll?.('.fill').forEach((f) => { f.style.width = f.dataset.w + '%' })
-  }
-  const io = new IntersectionObserver((es) => {
-    for (const e of es) if (e.isIntersecting) { activate(e.target); io.unobserve(e.target) }
-  }, { rootMargin: '0px 0px -10% 0px', threshold: .12 })
-  const watched = [...document.querySelectorAll('.reveal, tbody, .band')]
-  watched.forEach((el) => io.observe(el))
-  // 안전망 — 옵서버가 한 번도 안 불리는 환경(뷰포트 0으로 렌더되는 임베드 등)
-  setTimeout(() => watched.forEach((el) => {
-    if (!el.classList.contains('in')) { activate(el); io.unobserve(el) }
-  }), 2500)
-
-  /* ── 스크롤 연동: 진행 바 · 히어로 원근 · 타임라인 ─────────── */
-  const bar = document.getElementById('progress')
-  const mock = document.getElementById('mockup')
-  const tl = document.getElementById('tl')
-  const steps = tl ? [...tl.querySelectorAll('.step')] : []
-  const clamp01 = (v) => Math.max(0, Math.min(1, v))
-
-  const onScroll = rafT(() => {
-    const max = document.documentElement.scrollHeight - innerHeight
-    bar.style.transform = `scaleX(${max > 0 ? clamp01(scrollY / max) : 0})`
-
-    // 목업: 처음엔 뒤로 기울어 있다가 스크롤과 함께 정면으로 선다
-    if (mock) {
-      const k = clamp01(scrollY / 620)
-      mock.style.transform =
-        `perspective(1600px) rotateX(${(1 - k) * 9}deg) scale(${0.955 + k * 0.045})`
-    }
-
-    // 타임라인: 화면 중앙이 지나간 만큼 선이 차고, 지난 단계에 불이 들어온다
-    if (tl && steps.length) {
-      const r = tl.getBoundingClientRect()
-      const mid = innerHeight * 0.55
-      tl.style.setProperty('--fill', clamp01((mid - r.top) / r.height) * 100 + '%')
-      for (const s of steps) {
-        const sr = s.getBoundingClientRect()
-        s.classList.toggle('lit', sr.top + 26 < mid)
-      }
-    }
-  })
-  addEventListener('scroll', onScroll, { passive: true })
-  addEventListener('resize', onScroll, { passive: true })
-  onScroll()
-})()
-</script>
-
+./start.sh</code></pre>
+          <p class="note">첫 설치 시 클릭 보정용 SAM ViT-L 가중치 약 1.2GB와 의존성을 받습니다. 첫 검출 때 추가 다운로드가 필요합니다. 두 모델 비교에는 별도의 SAM 3 가중치가 필요합니다.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a class="brand" href="#top"><img width="26" height="26" src="mark.svg" alt="">AutoLabel</a><a href="https://github.com/Seung-Won-Yu/autolabel">소스 코드 ↗</a></footer>
 </body>
 </html>
