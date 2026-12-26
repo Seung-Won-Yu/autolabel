@@ -50,12 +50,25 @@ try {
   // 선택 사항. 별도 테스트 DB에 실제 모델의 검수 전 초안 한 장을 저장한 뒤 실행한다.
   if (process.env.CAPTURE_REVIEW === '1') {
     const app = await browser.newPage({viewport: {width: 1440, height: 900}});
-    await app.goto('http://127.0.0.1:5274/');
+    await app.goto(process.env.APP_URL || 'http://127.0.0.1:5274/');
     await app.getByText('일상 사물 검수', {exact:true}).click({timeout: 5000});
-    await app.getByText('단독 1', {exact:true}).waitFor({timeout: 5000});
+    await app.getByText('두 모델 일치 2', {exact:true}).waitFor({timeout: 5000});
     await app.locator('canvas').first().waitFor();
     await app.waitForLoadState('networkidle');
     await app.screenshot({path: 'docs/workspace.png'});
+    // 세 장을 승인한 뒤 앱이 집계한 비교 창
+    for (let n = 1; n <= 3; n++) {
+      await app.keyboard.press('a');
+      await app.getByText(`${n}/3 승인`, {exact:true}).waitFor({timeout: 5000});
+    }
+    await app.waitForTimeout(3500); // 승인 알림이 사라진 뒤 찍는다
+    await app.setViewportSize({width: 1440, height: 1100});
+    await app.locator('.setup-toggle').click();
+    await app.locator('details.advanced > summary').click();
+    await app.getByRole('button', {name: /기반 모델 비교/}).click();
+    await app.locator('.fp-scores').first().waitFor();
+    await app.waitForTimeout(300);
+    await app.screenshot({path: 'docs/model-comparison.png'});
   }
 } finally {
   await browser.close();
