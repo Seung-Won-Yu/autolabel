@@ -59,6 +59,23 @@ nav a, .brand { color: var(--ink); }
 dt { font-weight: 700; }
 dd { color: var(--muted); }
 .overview a, .runtime a, .steps a { font-size: 15px; }
+.jump { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.findings h2 { max-width: 20em; }
+.findings h2 span { display: inline-block; }
+.findings p, .findings td { text-wrap: pretty; }
+.findings table { margin-top: 40px; }
+.findings thead { background: none; }
+.findings th, .findings td { text-align: left; vertical-align: top; padding: 18px 28px 18px 0; }
+.findings th:last-child, .findings td:last-child { padding-right: 0; width: 11em; }
+.findings thead th { padding-block: 0 10px; color: var(--soft); font-size: 14px; font-weight: 600; }
+.findings tbody th { width: 17em; line-height: 1.5; }
+.findings tbody th span { display: block; color: var(--soft); font-size: 14px; font-weight: 500; }
+.findings td { color: var(--muted); font-size: 16px; }
+.findings td strong { color: var(--ink); }
+.findings td:last-child { color: var(--ink); font-weight: 650; }
+.findings .open { margin: 28px 0 0; max-width: 50em; }
+.findings .open strong { color: var(--warn); margin-right: 8px; }
+.findings > a { display: inline-block; margin-top: 16px; font-size: 15px; }
 .runtime { display: grid; grid-template-columns: minmax(0, 32fr) minmax(0, 60fr); gap: 8%; }
 .runtime > div p:not(.kicker) { margin: 20px 0; }
 .runtime dl div { padding: 20px 0; grid-template-columns: 10.5em 1fr; }
@@ -197,7 +214,7 @@ footer .brand { font-size: 20px; }
   body { font-size: 16px; }
   .wrap { width: min(89%, 620px); }
   nav { min-height: 68px; gap: 14px; }
-  .links a:not([href="#runtime"]) { display: none; }
+  .links a:not([href="#results"]) { display: none; }
   .links { margin-left: auto; }
   .brand { gap: 7px; font-size: 21px; }
   .brand img { width: 27px; height: 27px; }
@@ -210,6 +227,14 @@ footer .brand { font-size: 20px; }
   .runtime { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .runtime dl div { grid-template-columns: 1fr; gap: 8px; }
   .runtime dt { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px; }
+  .findings table { margin-top: 24px; }
+  .findings thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .findings tbody, .findings tr, .findings tbody th, .findings td { display: block; }
+  .findings tr { border-top: 1px solid var(--line); padding-block: 16px; }
+  .findings tbody th, .findings td, .findings th:last-child, .findings td:last-child { width: auto; padding: 0; border: 0; }
+  .findings tbody th { font-size: 17px; }
+  .findings td { margin-top: 8px; font-size: 15px; }
+  .findings td:last-child::before { content: '판단　'; color: var(--soft); font-weight: 500; }
   .incident { padding: 20px; }
   .incident h3 { font-size: 21px; }
   .intro { display: contents; }

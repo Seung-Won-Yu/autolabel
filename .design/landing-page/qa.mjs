@@ -33,6 +33,9 @@ try {
       const ids = [...document.querySelectorAll('[id]')].map(el => el.id);
       return new Set(ids).size === ids.length;
     }));
+    assert.equal(await page.locator('#results tbody tr').count(), 5);
+    await page.locator('#results').evaluate(el => el.scrollIntoView());
+    await screen('results');
     await page.locator('.overview a[href="#runtime"]').press('Enter');
     assert.equal(new URL(page.url()).hash, '#runtime');
     const runtime = await page.locator('#runtime').innerText();
@@ -40,7 +43,7 @@ try {
     await screen('runtime');
     await page.locator('#how').evaluate(el => el.scrollIntoView());
     await screen('decisions');
-    const rows = await page.locator('tbody tr').allTextContents();
+    const rows = await page.locator('#experiment tbody tr').allTextContents();
     for (const [i, prop] of ['detections','matched','extra','missing','recall'].entries()) {
       for (const profile of [data.operating_point, data.recall_profile]) {
         const value = prop === 'recall' ? (100 * profile[prop]).toFixed(1) + '%' : profile[prop].toLocaleString('en-US');

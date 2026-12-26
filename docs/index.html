@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AutoLabel — 로컬 이미지 라벨링 도구 개발 기록</title>
-  <meta name="description" content="Apple Silicon Mac에서 이미지 검수와 YOLO 학습을 연결한 개인 프로젝트입니다. 구현 범위, 실행 환경, 모델 교체 기준과 산업 데이터 실험을 정리했습니다.">
+  <title>AutoLabel — 오토라벨링 연구·개발 기록</title>
+  <meta name="description" content="SAM 3, Grounding DINO, YOLO11로 사진 라벨링을 얼마나 자동화할 수 있는지 알아본 개인 연구입니다. 네 분야 사진으로 잰 결과와 직접 만든 로컬 앱을 정리했습니다.">
   <link rel="canonical" href="https://seung-won-yu.github.io/autolabel/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="AutoLabel">
   <meta property="og:locale" content="ko_KR">
-  <meta property="og:title" content="AutoLabel — 로컬 이미지 라벨링 도구 개발 기록">
-  <meta property="og:description" content="사람이 수정한 라벨을 다음 검출에 쓰기 위해 Mac에서 검수 화면과 YOLO 재학습, 모델 교체 로직을 구현한 과정입니다.">
+  <meta property="og:title" content="AutoLabel — 오토라벨링 연구·개발 기록">
+  <meta property="og:description" content="물체를 찾아 주는 공개 AI 모델이 사람의 박스 그리기를 얼마나 대신할 수 있는지, 네 분야 사진으로 재고 로컬 앱으로 만든 기록입니다.">
   <meta property="og:url" content="https://seung-won-yu.github.io/autolabel/">
-  <meta property="og:image" content="https://seung-won-yu.github.io/autolabel/og.png?v=case-3">
+  <meta property="og:image" content="https://seung-won-yu.github.io/autolabel/og.png?v=case-4">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="AutoLabel 개발 환경과 Mac에서 실행한 실제 검수 화면">
@@ -28,27 +28,56 @@
   <nav class="wrap" aria-label="주요 메뉴">
     <a href="#top" class="brand"><img src="mark.svg" width="34" height="34" alt="">AutoLabel</a>
     <div class="links">
-      <a href="#runtime">실행 환경</a><a href="#how">구현과 판단</a><a href="#why">검수 예시</a><a href="#proof">검증 결과</a><a href="#experiment">검출 실험</a>
+      <a href="#results">연구 결과</a><a href="#runtime">실행 환경</a><a href="#how">구현과 판단</a><a href="#why">검수 예시</a><a href="#proof">검증 결과</a><a href="#experiment">검출 실험</a>
     </div>
     <a class="github" href="https://github.com/Seung-Won-Yu/autolabel">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
   <main id="content">
     <header class="wrap overview" id="overview">
       <div>
-        <p class="kicker">개인 프로젝트　2026.07 – 08 · 2026.12 재평가</p>
-        <h1>이미지 자동 라벨링과<br>YOLO 재학습</h1>
-        <p class="lead">사진마다 같은 물체에 박스를 그리는 일을 줄이고 싶었습니다. 범용 모델이 놓친 물체를 직접 표시하고, 승인한 라벨이 쌓이면 전용 모델을 학습해 다음 사진에 쓰는 앱을 만들었습니다.</p>
+        <p class="kicker">개인 연구·개발　2026.07 – 08 · 2026.12 재평가</p>
+        <h1>SAM 3와 YOLO로 한<br>오토라벨링 연구·개발</h1>
+        <p class="lead">물체를 찾아 주는 공개 AI 모델이 사람의 박스 그리기를 얼마나 대신할 수 있을지 궁금했습니다. 모델들을 하나의 앱으로 연결하고 네 분야 사진으로 결과를 쟀습니다.</p>
         <dl class="facts">
-          <div><dt>구현</dt><dd>검수 화면, 예측과 수정본 저장, 학습 데이터 분할, 모델 비교와 교체</dd></div>
+          <div><dt>기술</dt><dd>SAM 3 · Grounding DINO · YOLO11 · YOLOE · DINOv3 · SAM</dd></div>
+          <div><dt>구현</dt><dd>검수 화면, 전용 모델 학습, 모델 비교와 교체</dd></div>
           <div><dt>환경</dt><dd>Apple Silicon Mac · 로컬 웹 앱<br>로컬 GPU 학습 또는 Google Colab</dd></div>
         </dl>
-        <a href="#runtime">실행 환경과 데이터 흐름 ↓</a>
+        <p class="jump"><a href="#results">연구 결과 ↓</a><a href="#runtime">실행 환경과 데이터 흐름 ↓</a></p>
       </div>
       <figure class="product">
         <a href="workspace.png"><img src="workspace.png" alt="실제 AutoLabel 검수 화면. 왼쪽에 지금 할 일과 사진 목록, 가운데에 강아지와 축구공 초안, 오른쪽에 박스 목록이 있습니다." width="1440" height="900" fetchpriority="high"></a>
         <figcaption class="note">Mac에서 실행한 검수 화면 · 강아지와 축구공 초안이 맞는지 보고 승인하기 직전입니다. <a href="workspace.png">크게 보기 ↗</a></figcaption>
       </figure>
     </header>
+
+    <section class="wrap section findings" id="results">
+      <p class="kicker">연구 결과</p>
+      <h2><span>서명은 이름만으로 찾았고,</span> <span>산업 결함은 학습이 필요했습니다.</span></h2>
+      <table>
+        <thead><tr><th scope="col">써 본 기술</th><th scope="col">결과</th><th scope="col">판단</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">SAM 3 <span>이름만 넣고 찾기</span></th>
+            <td>문서 서명 15개 중 <strong>14개</strong>를 찾고 틀린 박스는 없었습니다. 일상 사진은 63개 중 45개를 찾았지만 틀린 박스도 66개였습니다. 철강 결함은 44개 중 3개, 회로기판 결함은 113개 중 0개였습니다.</td>
+            <td>초안 기본 모델</td></tr>
+          <tr><th scope="row">Grounding DINO <span>이름만 넣고 찾기</span></th>
+            <td>같은 서명에서는 하나도 맞히지 못했습니다. 일상 사진에서는 63개 중 48개를 찾고 틀린 박스는 17개로, SAM 3보다 나았습니다.</td>
+            <td>뒤에서 비교만</td></tr>
+          <tr><th scope="row">YOLO11 <span>정답이 있는 사진으로 학습</span></th>
+            <td>이름으로 못 찾던 회로기판 결함이 사진 42장 학습 후 mAP50 <strong>0.571</strong>이 됐습니다. 학습 사진과 비슷한 10장으로 잰 값이고, 공개 테스트 500장에서는 <strong>0.405</strong>였습니다.</td>
+            <td>전용 모델</td></tr>
+          <tr><th scope="row">모양 비교 · YOLOE · DINOv3 <span>고친 박스를 다음 사진에 다시 쓰기</span></th>
+            <td>회로기판의 점 모양 결함은 직접 그릴 박스가 <strong>54개에서 5개</strong>로 줄었습니다. 서명에서는 효과가 작았고 철강에서는 거의 없었습니다.</td>
+            <td>모양 비교와 YOLOE만 기본</td></tr>
+          <tr><th scope="row">SAM 3 영상 추적 · 언어 모델 판정 <span>영상 라벨링과 기준 확인</span></th>
+            <td>작은 예시에서 작동하는 것까지 확인했습니다. 정확도는 재지 않았습니다.</td>
+            <td>선택 기능</td></tr>
+        </tbody>
+      </table>
+      <p class="open"><strong>아직 모르는 것</strong> 사람의 검수 시간이 정말 줄었는지는 재지 않았습니다. 54개에서 5개로 줄어든 결과도 정답을 아는 자동 조작으로 쟀습니다.</p>
+      <p class="note">행마다 사진 수와 채점 기준이 달라 서로 직접 비교할 수 없습니다. mAP50은 박스가 정답과 50% 이상 겹치는지와 점수 순서를 함께 본 값으로, 1에 가까울수록 좋습니다.</p>
+      <a href="https://github.com/Seung-Won-Yu/autolabel/blob/main/RESEARCH.md">측정 조건, 버린 시도, 배운 점 ↗</a>
+    </section>
 
     <section class="tint" id="runtime">
       <div class="wrap section runtime">
