@@ -43,7 +43,6 @@ export default function Canvas({
     fitView.current()
     setDraft(null)
     setSam({ points: [], mask: null, busy: false })
-    setSelectedId(null)
   }, [img]) // eslint-disable-line
 
   // 캔버스 크기가 바뀌면 다시 맞춘다 (창 조절·패널 접기)

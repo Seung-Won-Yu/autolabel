@@ -516,6 +516,30 @@ test('선택한 박스는 화살표로 1px씩 옮긴다', async ({ page }) => {
   }, { timeout: 10_000 }).toEqual([21, 21, 30, 40])  // x +1 +10, y +1
 })
 
+test('사진이 늦게 떠도 먼저 고른 박스의 선택이 풀리지 않는다', async ({ page }) => {
+  // 라벨 목록은 사진 파일보다 먼저 뜬다. 그 사이 고른 박스를 사진 로딩이
+  // 끝나면서 풀어버려, 이어서 누른 화살표가 다음 사진으로 넘어갔다.
+  const { id, name } = await newProject(page, 'slow-photo', ONE_CLASS)
+  const iid = await uploadImage(page, id)
+  await page.request.put(`${API}/images/${iid}/annotations`, {
+    data: { annotations: [{ class_name: 'sig', bbox: [10, 20, 30, 40], source: 'human' }] },
+  })
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  await page.route(`**/api/images/${iid}/file`, async (route) => { await held; await route.continue() })
+
+  await page.goto('/')
+  await page.getByText(name).click()
+  await page.locator('.annrow .annidx').first().click()
+  await expect(page.locator('.annrow.active')).toHaveCount(1)
+  const loaded = page.waitForResponse(`**/api/images/${iid}/file`)
+  release()
+  await loaded
+  // 검수 시계는 사진이 화면에 뜬 순간부터 간다
+  await expect(page.locator('.review-toggle b').first()).not.toHaveText('0:00')
+  await expect(page.locator('.annrow.active')).toHaveCount(1)
+})
+
 test('중단된 배치를 완료라고 말하지 않는다', async ({ page }) => {
   // 잡 상태가 메모리에만 있어서 서버가 재시작하면 기록이 사라졌고, 프론트는
   // 그걸 완료로 읽어 "배치 오토라벨 완료: undefined/undefined장"을 띄웠다.
