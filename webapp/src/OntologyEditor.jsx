@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { classColor } from './api'
+import { Icon } from './Icon'
 
 export function OntologyEditor({ project, setProject, saveOntology }) {
   const [rows, setRows] = useState(project.ontology)
@@ -59,21 +60,21 @@ export function OntologyEditor({ project, setProject, saveOntology }) {
   return (
     <details open>
       <summary>클래스 ({rows.length})</summary>
-      <div className="hint">클래스명 · 검출 프롬프트(영문 권장) · 임계값</div>
+      {rows.length > 0 && <div className="onto-row head" aria-hidden="true"><i /><span>클래스</span><span>프롬프트(영문)</span><span>임계값</span></div>}
       {rows.map((c, i) => (
-        <div className="row" key={i}>
+        <div className="onto-row" key={i}>
           <i className="dot" style={{ background: classColor(rows, c.name) }} />
-          <input style={{ width: 66 }} value={c.name} placeholder="클래스"
+          <input value={c.name} placeholder="클래스" autoComplete="off" spellCheck={false} title={c.name} aria-label={`${i + 1}번 클래스 이름`}
             onChange={(e) => update(rows.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)))} />
-          <input style={{ flex: 1, minWidth: 60 }} value={c.prompt} placeholder="프롬프트"
+          <input value={c.prompt} placeholder="프롬프트" autoComplete="off" spellCheck={false} title={c.prompt} aria-label={`${i + 1}번 검출 프롬프트`}
             onChange={(e) => update(rows.map((r, j) => (j === i ? { ...r, prompt: e.target.value } : r)))} />
-          <input style={{ width: 58 }} type="number" step="0.05" min="0" max="1" value={c.threshold}
+          <input type="number" aria-label={`${i + 1}번 임계값`} step="0.05" min="0" max="1" value={c.threshold}
             onChange={(e) => update(rows.map((r, j) => (j === i ? { ...r, threshold: +e.target.value } : r)))} />
-          <button className="x" onClick={() => update(rows.filter((_, j) => j !== i))}>×</button>
+          <button className="x" aria-label={`${i + 1}번 클래스 삭제`} onClick={() => update(rows.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
         </div>
       ))}
       <div className="row ontology-actions">
-        <button onClick={() => update([...rows, { name: '', prompt: '', threshold: 0.35 }])}>+ 클래스</button>
+        <button onClick={() => update([...rows, { name: '', prompt: '', threshold: 0.35 }])}><Icon name="plus" size={14} />클래스</button>
         <button className={state === 'dirty' || state === 'error' ? 'primary' : ''}
           disabled={state === 'saved' || state === 'saving'} onClick={save}>
           {state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : '변경 저장'}

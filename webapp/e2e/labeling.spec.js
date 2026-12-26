@@ -62,7 +62,7 @@ test('열려 있는 프로젝트에 이미지를 넣으면 캔버스가 자동�
 
   await page.goto('/')
   await page.getByText(name).click()
-  await expect(page.getByText('이미지가 없습니다.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '첫 사진을 올리세요' })).toBeVisible()
 
   await page.locator('label.upload input[type=file]').setInputFiles({
     name: 'a.png', mimeType: 'image/png', buffer: PNG,
@@ -80,9 +80,11 @@ test('빈 프로젝트는 클래스와 사진부터 보여주고 나머지 도�
   await page.getByText(name).click()
 
   await expect(page.locator('label.upload')).toBeInViewport({ ratio: 1 })
-  await expect(page.getByRole('button', { name: '▶ 전체 오토라벨' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '전체 오토라벨' })).toBeDisabled()
   await expect(page.locator('details.advanced > summary')).toBeInViewport({ ratio: 1 })
   await expect(page.locator('details.training-center')).toHaveCount(0)
+  // 사진이 없으면 승인·거부할 것도 없다
+  await expect(page.locator('.toolbar')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '문맥 심판 실행' })).toBeHidden()
 
   await openAdvanced(page)
@@ -166,7 +168,7 @@ test('클래스를 지우면 캔버스 도구 힌트가 사라지지 않는다',
 
   // 클래스 편집은 설정·도구 안이다 (라벨링 중엔 접혀 있다)
   await page.locator('.setup-toggle').click()
-  await page.getByRole('button', { name: '×' }).first().click()
+  await page.getByRole('button', { name: /번 클래스 삭제/ }).first().click()
   await expect(page.getByText('클래스 (0)')).toBeVisible()
   await expect(page.locator('canvas').first()).toBeVisible()
 })
@@ -294,7 +296,7 @@ test('SAM 3만 사용을 켜면 일괄·개별 초안에 모두 적용되고 다
 
   await page.reload()
   await page.getByText(name).click()
-  await page.getByRole('button', { name: '▶ 전체 오토라벨 실행 (SAM 3만)' }).click()
+  await page.getByRole('button', { name: '전체 오토라벨 실행 (SAM 3만)' }).click()
   await expect.poll(() => engines).toEqual([undefined, 'sam3', 'sam3'])
 })
 
@@ -466,20 +468,20 @@ test('배치 검수는 뽑힌 표본만 보여주고 장별 판정을 집계한�
   await page.getByText(name).click()
   await expect(page.locator('.ilist li')).toHaveCount(5)
   await openAdvanced(page)
-  await page.getByRole('button', { name: '📊 배치 검수' }).click()
+  await page.getByRole('button', { name: '배치 검수' }).click()
 
   await expect(page.locator('.sample-banner')).toContainText('검수 표본 2장')
   await expect(page.locator('.ilist li')).toHaveCount(2)
   await expect(page.locator('.ilist li').nth(0)).toContainText('sample-1.png')
   await expect(page.locator('.ilist li').nth(1)).toContainText('sample-3.png')
-  await expect(page.getByRole('button', { name: '✓ 승인' })).toBeDisabled()
+  await expect(page.locator('.toolbar').getByRole('button', { name: '승인', exact: true })).toBeDisabled()
   const verdict = page.getByRole('button', { name: /배치 판정/ })
   await expect(verdict).toBeDisabled()
 
-  await page.getByRole('button', { name: '✓ 정상 · 다음' }).click()
+  await page.getByRole('button', { name: '정상 · 다음' }).click()
   await expect(page.locator('.sampling-progress')).toContainText('판정 1/2')
   await expect(page.locator('.ilist li.active')).toContainText('sample-3.png')
-  await page.getByRole('button', { name: '✗ 라벨 오류 · 다음' }).click()
+  await page.getByRole('button', { name: '라벨 오류 · 다음' }).click()
   await expect(page.locator('.sampling-progress')).toContainText('오류 1')
   await expect(verdict).toBeEnabled()
   await verdict.click()
@@ -846,13 +848,13 @@ test('누락 최소화 토글은 recall 프로필로 전용 모델을 호출한�
 
   await page.goto('/')
   await page.getByText(name).click()
-  const toggle = page.getByRole('button', { name: '○ 누락 최소화' })
+  const toggle = page.getByRole('button', { name: '누락 최소화', pressed: false })
   await expect(toggle).toBeVisible()
   await toggle.click()
   await page.getByRole('button', { name: '이 이미지 오토라벨' }).click()
 
   await expect.poll(() => profile).toBe('recall')
-  await expect(page.getByRole('button', { name: '◎ 누락 최소화 ON' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '누락 최소화', pressed: true })).toBeVisible()
 })
 
 test('학습센터는 설정을 접어도 준비도와 예상 분할을 보여준다', async ({ page }) => {
@@ -873,7 +875,10 @@ test('학습센터는 설정을 접어도 준비도와 예상 분할을 보여�
   await page.getByText(name).click()
   await page.getByRole('button', { name: /설정 · 도구/ }).click()
 
-  await expect(page.getByText('학습센터')).toBeVisible()
+  // 승인이 쌓였다고 검수 도중에 저절로 펼쳐져 사진 목록을 밀어내지 않는다
+  await expect(page.locator('.training-summary')).toContainText('실험 학습 가능')
+  await expect(page.getByText('12장', { exact: true })).toBeHidden()
+  await page.locator('.training-summary').click()
   await expect(page.getByText('12장', { exact: true })).toBeVisible()
   await expect(page.getByText('6/4/2')).toBeVisible()
   await expect(page.getByRole('button', { name: '로컬 학습 시작' })).toBeEnabled()

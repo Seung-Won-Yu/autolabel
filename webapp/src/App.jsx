@@ -13,7 +13,8 @@ import { PromptLab } from './PromptLab'
 import ReviewBar from './ReviewBar'
 import { TimingBar, TimingSetup } from './ReviewTiming'
 import { SamplingPanel } from './SamplingPanel'
-import { Toolbar } from './Toolbar'
+import { ToolHint, Toolbar } from './Toolbar'
+import { Icon } from './Icon'
 import { TrainPanel } from './TrainPanel'
 import { VlmJudge } from './VlmJudge'
 import { api } from './api'
@@ -197,7 +198,7 @@ export default function App() {
   if (!project) {
     return (
       <div className="page">
-        <h2>오토라벨</h2>
+        <h1>오토라벨</h1>
         <p className="hint">찾을 물체를 정하고 사진을 올리면 초안이 만들어집니다. 고쳐서 승인한 사진이 쌓이면 내 물체 전용 모델을 학습합니다.</p>
         <ProjectPicker projects={projects} onOpen={openProject} onDeleted={refreshProjects} />
         <TimingSetup value={timing.plan} onChange={timing.setPlan} report={timing.report} />
@@ -230,16 +231,16 @@ export default function App() {
           setImages([])
           setProject(null)
           refreshProjects()
-        }}>← 프로젝트</button>
-        <b>{project.name}</b>
-        <div className="progress" title={`승인 ${approved} / 전체 ${images.length}`}>
-          <div className="progress-fill" style={{ width: images.length ? `${(approved / images.length) * 100}%` : 0 }} />
+        }}><Icon name="back" />프로젝트</button>
+        <h1 title={project.name}>{project.name}</h1>
+        <div className="approval" title={`승인 ${approved} / 전체 ${images.length}`}>
+          <div className="progress"><i style={{ width: images.length ? `${(approved / images.length) * 100}%` : 0 }} /></div>
           <span>{approved}/{images.length} 승인</span>
         </div>
         <span className="spacer" />
         {session.saveError && (
           <span className="chip danger" role="alert" title="서버에 저장하지 못했습니다. 5초마다 재시도합니다 — 창을 닫으면 변경이 사라집니다">
-            ⚠ 저장 안 됨 — 재시도 중
+            <Icon name="warn" size={14} />저장 안 됨 — 재시도 중
           </span>
         )}
         {trainInfo.active_model && (
@@ -248,7 +249,7 @@ export default function App() {
             {activeQuality.label} · mAP50 {trainInfo.active_model.map50?.toFixed(2) ?? '—'}
           </span>
         )}
-        <button onClick={() => setShowHelp(true)}>단축키 (?)</button>
+        <button className="quiet" onClick={() => setShowHelp(true)}>단축키 <kbd aria-hidden="true">?</kbd></button>
       </header>
       {(run || (timing.done && timing.report)) &&
         <TimingBar run={run} finish={() => timing.finish('finished')} report={timing.report}
@@ -299,15 +300,15 @@ export default function App() {
               쌓여 있어서 좌측 패널이 10화면 높이가 됐고, 정작 라벨링에 매번
               쓰는 이미지 목록은 화면 밖에서 시작했다. 펼쳤을 때도 매번 쓰는
               클래스·사진·초안·내보내기만 보이고 나머지는 고급 도구에 있다. */}
-          <button className="setup-toggle" aria-expanded={setupOpen} aria-controls="setup-tools"
+          <button className="setup-toggle fold" aria-expanded={setupOpen} aria-controls="setup-tools"
             onClick={() => setSetupOpen(!setupOpen)}>
-            <span>{setupOpen ? '▾' : '▸'} 설정 · 도구</span>
+            <span>설정 · 도구</span>
             <small>클래스 · 사진 · 초안 · 내보내기</small>
           </button>
           {setupOpen && (
             <div className="setup-body" id="setup-tools">
               <OntologyEditor project={project} setProject={setProject} saveOntology={saveOntology} />
-              <UploadBox project={project} onMsg={setMsg} onUploaded={reloadImages} />
+              {images.length > 0 && <UploadBox project={project} onMsg={setMsg} onUploaded={reloadImages} />}
               <DraftTools project={project} hasImages={images.length > 0} trainInfo={trainInfo} job={job} runDrafts={runDrafts} />
               <details className="card advanced">
                 <summary>고급 도구 <small>폴더·영상 · 초안 조정 · 라벨 점검</small></summary>
@@ -359,10 +360,10 @@ export default function App() {
         </aside>
 
         <main className="main">
-          <Toolbar project={project} session={session} trainInfo={trainInfo} tool={tool} setTool={setTool}
+          {images.length > 0 && <Toolbar project={project} session={session} trainInfo={trainInfo} tool={tool} setTool={setTool}
             activeClass={activeClass} pickClass={pickClass} locked={!!sampling}
             recallMode={recallMode} setRecallMode={setRecallMode} sam3Only={sam3Only} draftOptions={draftOptions}
-            clearCandidates={search.cancel} setSuggest={setSuggest} setMsg={setMsg} />
+            clearCandidates={search.cancel} setSuggest={setSuggest} setMsg={setMsg} />}
           {current && clock && !sampling && (
             <ReviewBar clock={clock} anns={anns} pid={project.id} search={search} measuring={!!run}
               autoTrain={!!project.auto_train} toggleTraining={async () => {
@@ -418,13 +419,24 @@ export default function App() {
                 onClass={setClassOf}
               />
             </div>
+          ) : images.length === 0 ? (
+            <div className="empty first">
+              {project.ontology.some((c) => c.name) ? <>
+                <h2>첫 사진을 올리세요</h2>
+                <p>왼쪽에 적은 클래스를 이 사진들에서 찾습니다. 사진은 이 Mac의 앱 폴더에 저장됩니다.</p>
+              </> : <>
+                <h2>찾을 물체부터 적으세요</h2>
+                <p>왼쪽에서 클래스를 추가하고 이름과 영문 프롬프트를 적습니다. 사진은 먼저 올려도 됩니다.</p>
+              </>}
+              <UploadBox project={project} onMsg={setMsg} onUploaded={reloadImages} />
+              <p>그다음 <b>전체 오토라벨</b>로 초안을 만들고, 한 장씩 고쳐 승인합니다.</p>
+            </div>
           ) : (
             <div className="empty">
-              {images.length === 0
-                ? <div>이미지가 없습니다.<br /><small>좌측에서 이미지를 업로드하세요 → 전체 오토라벨 → 리뷰(A/X)</small></div>
-                : <div>좌측에서 이미지를 선택하세요.<br /><small>드래그=박스 · M=SAM 클릭 · E=예시 찾기 · A/X=승인/거부 · ?=단축키</small></div>}
+              <p>좌측에서 이미지를 선택하세요.</p>
             </div>
           )}
+          {current && <ToolHint tool={tool} />}
         </main>
       </div>
 
@@ -432,7 +444,7 @@ export default function App() {
         <div className={`toast${toast.sticky ? ' sticky' : ''}`} role="status"
           aria-live="polite" aria-atomic="true">
           <span>{toast.text}</span>
-          {toast.sticky && <button className="x" title="닫기" onClick={() => setToast(null)}>×</button>}
+          {toast.sticky && <button className="x" aria-label="알림 닫기" onClick={() => setToast(null)}><Icon name="x" size={14} /></button>}
         </div>
       )}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}

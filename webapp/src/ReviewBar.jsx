@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { Icon } from './Icon'
 import { changes, modeGroups, routeLabel, searchModes, totalChanges } from './review'
 import './review.css'
 
 function duration(ms) {
   if (ms > 0 && ms < 1000) return `${ms}ms`
+  return clockText(ms)
+}
+
+function clockText(ms) {
   const seconds = Math.floor(ms / 1000)
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
@@ -105,11 +110,11 @@ export default function ReviewBar({ clock, anns, pid, search, autoTrain, toggleT
   return (
     <section className={mode === 'contrast' ? 'review-meter contrast' : 'review-meter'} aria-label="검수 기록">
       <div className="review-line">
-        <button className="review-toggle" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
-          {clock.complete ? '검수 완료' : clock.paused ? '검수 일시정지' : '검수 중'} <b>{duration(time.active_ms)}</b>
-          <span>수정 <b>{totalChanges(c)}건</b></span> {expanded ? '▴' : '▾'}
+        <button className="review-toggle fold plain" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+          {clock.complete ? '검수 완료' : clock.paused ? '검수 일시정지' : '검수 중'} <b>{clockText(time.active_ms)}</b>
+          <span>수정 <b>{totalChanges(c)}건</b></span>
         </button>
-        {!expanded && <span className="review-inline"><Breakdown counts={c} /></span>}
+        {!expanded && totalChanges(c) > 0 && <span className="review-inline"><Breakdown counts={c} /></span>}
         <label>프로젝트 예시
           <select value={mode} disabled={measuring} title={measuring ? '측정 중에는 검색 방식을 고정합니다' : undefined}
             onChange={e => changeMode(e.target.value)}>
@@ -191,7 +196,7 @@ export default function ReviewBar({ clock, anns, pid, search, autoTrain, toggleT
               <button title={label} aria-label={label} onClick={() => accept(p)}>{i + 1}</button>
               {mode === 'contrast' && <button className="wrong" title={`${i + 1}번은 ${p.class_name} 아님`}
                 aria-label={`${i + 1}번 ${p.class_name} 오답`} disabled={clock.negatives.length >= 32}
-                onClick={() => markWrong(p)}>×</button>}
+                onClick={() => markWrong(p)}><Icon name="x" size={12} /></button>}
             </span>
           })}
         </div>}

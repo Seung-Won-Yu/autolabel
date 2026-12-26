@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { classColor } from './api'
 import { ensembleReviewSummary } from './autolabel'
 import { isExample } from './review'
+import { Icon } from './Icon'
 
 export function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, setHoverId,
   onDelete, onClass, hidden, setHidden }) {
@@ -35,24 +36,21 @@ export function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, s
         <>
           <div className="clschips">
             {Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([cls, n]) => (
-              <button key={cls} className={`clschip${hidden.has(cls) ? ' off' : ''}`}
+              <button key={cls} className={`clschip${hidden.has(cls) ? ' off' : ''}`} aria-pressed={!hidden.has(cls)}
                 title={hidden.has(cls) ? '캔버스에 다시 표시' : '캔버스에서 숨기기'}
                 onClick={() => toggle(cls)}>
                 <i style={{ background: classColor(ontology, cls) }} />
-                {cls} <b>{n}</b>
+                <span>{cls}</span> <b>{n}</b><Icon name={hidden.has(cls) ? 'eyeOff' : 'eye'} size={14} />
               </button>
             ))}
-          </div>
-          <div className="hint">
-            이름을 누르면 해당 종류의 박스를 숨기거나 다시 표시합니다.
           </div>
         </>
       )}
       {ensemble.total > 0 && (
         <div className="ensemble-review-summary" role="status">
           <div><span className="ensemble-chip consensus">두 모델 일치 {ensemble.consensus}</span>
-            <span className="ensemble-chip solo">단독 {ensemble.reviewFirst}</span></div>
-          <small>{ensemble.reviewFirst ? '한 모델만 찾은 박스부터 확인하세요.' : '두 모델이 찾은 박스도 확인해 주세요.'}</small>
+            {ensemble.reviewFirst > 0 && <span className="ensemble-chip solo">단독 {ensemble.reviewFirst}</span>}</div>
+          {ensemble.consensus > 0 && ensemble.reviewFirst > 0 && <small>한 모델만 찾은 박스부터 확인하세요.</small>}
         </div>
       )}
       {anns.length === 0 && <div className="hint">아직 없음 — 오토라벨 또는 드래그로 시작</div>}
@@ -74,9 +72,9 @@ export function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, s
             {ontology.map((c) => <option key={c.name}>{c.name}</option>)}
           </select>
           <button className="x" aria-label={`${i + 1}번 ${a.class_name} 박스 삭제`}
-            onClick={(e) => { e.stopPropagation(); onDelete(a._key) }}>×</button>
+            onClick={(e) => { e.stopPropagation(); onDelete(a._key) }}><Icon name="x" size={14} /></button>
           <div className="ann-evidence">
-            <small>{a.source === 'model' ? 'AI' : isExample(a) ? '예시 수락' : '직접 입력'} {a.confidence?.toFixed(2)}{a.segmentation ? ' ▦' : ''}</small>
+            <small>{a.source === 'model' ? 'AI' : isExample(a) ? '예시 수락' : '직접 입력'} {a.confidence?.toFixed(2)}{a.segmentation ? ' · 마스크' : ''}</small>
             {a.meta?.ensemble?.agreement && (
               <span className={`ensemble-chip row ${a.meta.ensemble.agreement}`}
                 title={ensembleUi[a.meta.ensemble.agreement]?.title || '앙상블 후보'}>
@@ -86,7 +84,7 @@ export function AnnPanel({ anns, ontology, selectedId, setSelectedId, hoverId, s
             {a.meta?.vlm && (
               <span className={`vchip ${a.meta.vlm.verdict}`}
                 title={`문맥 심판: ${a.meta.vlm.reason}`}>
-                {a.meta.vlm.verdict === 'pass' ? '✓' : a.meta.vlm.verdict === 'fail' ? '✗' : '?'}
+                {{ pass: '부합', fail: '위반' }[a.meta.vlm.verdict] || '불확실'}
               </span>
             )}
           </div>

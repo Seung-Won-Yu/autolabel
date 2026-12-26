@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { Icon } from './Icon'
 import './foundationProfile.css'
 
 const engines = { sam3: 'SAM 3', gdino: 'Grounding DINO' }
@@ -96,7 +97,7 @@ export default function FoundationProfile({ projectId, approved, jobStatus, hasS
       <button className="fp-open" aria-haspopup="dialog" onClick={() => { refresh(); dialog.current.showModal() }}>
         <span>기반 모델 비교</span>
         <small>{failed ? '다시 시도' : profile ? `교차 승인 ${profile.reviewed_images}장` : '확인 중'}</small>
-        <span aria-hidden="true">›</span>
+        <Icon name="next" />
       </button>
       <dialog className="fp-dialog" ref={dialog} aria-labelledby="fp-title">
         <header>

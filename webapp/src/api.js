@@ -173,7 +173,7 @@ export const api = {
 
 export const PALETTE = [
   '#2ecc71', '#3498db', '#e74c3c', '#f1c40f', '#9b59b6', '#1abc9c',
-  '#e67e22', '#34495e', '#fd79a8', '#00b894',
+  '#e67e22', '#8fa4ba', '#fd79a8', '#b8e04a',
 ]
 export const classColor = (ontology, name) => {
   const i = ontology.findIndex((c) => c.name === name)

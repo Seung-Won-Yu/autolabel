@@ -18,13 +18,13 @@ export function VlmJudge({ project, setProject, onMsg, onDone }) {
 
   return (
     <div className="card">
-      <div className="panel-title">🧑‍⚖️ 문맥 심판 (VLM)</div>
+      <div className="panel-title">문맥 심판 (VLM)</div>
       <div className="hint">
         외형만으로 판정할 수 없는 라벨용. 판정 기준을 글로 쓰면 VLM이 박스마다
-        부합✓/위반✗/불확실? + 근거를 달아줍니다 — 위반·불확실만 확인하세요.
+        부합·위반·불확실과 근거를 달아줍니다 — 위반·불확실만 확인하세요.
         같은 기준 재실행은 캐시를 써서 비용이 없습니다.
       </div>
-      <textarea value={rubric} rows={4} style={{ width: '100%' }}
+      <textarea value={rubric} rows={4} className="wide" aria-label="판정 기준"
         placeholder={'판정 기준을 서술하세요. 예:\n- 파손·충돌 흔적이 있거나 사고 현장에 정차한 차량만 accident_vehicle\n- 단순 주행·주차 중인 차량은 제외'}
         onChange={(e) => { setRubric(e.target.value); setSaved(false) }} />
       <div className="row">
@@ -34,7 +34,7 @@ export function VlmJudge({ project, setProject, onMsg, onDone }) {
           setSaved(true)
           onMsg('판정 기준 저장됨')
         }}>기준 저장</button>
-        <button className="primary"
+        <button
           disabled={job?.status === 'running' || !rubric.trim()}
           title="리뷰 대기(prelabeled) 이미지의 모든 박스를 기준으로 판정합니다"
           onClick={async () => {
@@ -56,7 +56,7 @@ export function VlmJudge({ project, setProject, onMsg, onDone }) {
           }}>
           {job?.status === 'running'
             ? `심판 중 — 박스 ${job.done_boxes ?? 0}/${job.total_boxes ?? '?'} (이미지 ${job.done ?? 0}/${job.total})`
-            : '▶ 문맥 심판 실행'}
+            : '문맥 심판 실행'}
         </button>
       </div>
     </div>

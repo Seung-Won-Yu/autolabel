@@ -1,0 +1,118 @@
+/* 학습센터 — 긴 작업도 현재 위치와 다음 결정을 한 화면에서 읽는다. */
+.training-center.card, .training-center.card:not([open]) { display: block; padding: 0; flex-shrink: 0; overflow: hidden; }
+.training-center.card[open] { max-height: 52vh; overflow-y: auto; flex-shrink: 1; min-height: 80px; }
+.training-center.running { border-color: var(--accent-line); }
+.training-center.bad { border-color: var(--bad-line); }
+.training-summary { position: sticky; top: 0; z-index: 2; min-height: 38px; padding: 4px 12px; background: var(--surface); }
+.training-summary b { flex-shrink: 0; }
+.training-summary small { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.train-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--field); }
+.train-status-dot.running { background: var(--accent-text); animation: train-pulse 1.5s ease-in-out infinite; }
+.train-status-dot.ok { background: var(--ok); }
+.train-status-dot.warn { background: var(--warn); }
+.train-status-dot.bad { background: var(--bad); }
+@keyframes train-pulse { 50% { opacity: .35; } }
+.training-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 12px; font-size: var(--fs-1); }
+.training-body small { font-size: inherit; color: var(--text-2); }
+
+.train-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-bottom: 12px; }
+.train-step { position: relative; text-align: center; color: var(--text-2); min-width: 0; }
+.train-step::before { content: ''; position: absolute; height: 1px; left: -50%; right: 50%; top: 11px; background: var(--line); }
+.train-step:first-child::before { display: none; }
+.train-step > span {
+  position: relative; display: grid; place-items: center; width: 22px; height: 22px; margin: 0 auto 4px;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface);
+}
+.train-step small { display: block; line-height: 1.3; }
+.train-step.done::before, .train-step.current::before { background: var(--accent-line); }
+.train-step.done > span { border-color: var(--ok-line); color: var(--ok-text); }
+.train-step.current > span { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.train-step.current small { color: var(--text); }
+.train-live-head, .train-time, .train-section-head, .active-model-line, .train-actions, .model-import-title, .model-candidate-head,
+.model-prescription-head, .prescription-action-head, .prescription-target, .prescription-next {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px;
+}
+.train-live-head { font-size: var(--fs-2); }
+.train-live-head > div { display: flex; flex-direction: column; }
+.train-live, .train-time { font-variant-numeric: tabular-nums; }
+.train-meter { height: 6px; margin: 8px 0; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.train-meter > span { display: block; height: 100%; background: var(--accent-text); transition: width .35s ease-out; }
+.train-time { color: var(--text-2); }
+.train-time b { color: var(--text); }
+.train-result { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--r-1); }
+.train-result b { font-size: var(--fs-2); }
+.train-result.success { background: var(--ok-bg); }
+.train-result.kept { background: var(--warn-bg); }
+.train-result.failure { background: var(--bad-bg); }
+.train-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.train-metrics b { display: block; color: var(--text); }
+.train-section-head b, .model-import-title b, .model-prescription-head b { font-size: var(--fs-2); }
+/* 준비도는 이름과 값의 목록이다 — 카드 네 개보다 짧고 값이 한 줄로 맞는다 */
+.train-readiness-grid { margin-top: -8px; font-variant-numeric: tabular-nums; }
+.train-readiness-grid > div { display: flex; align-items: baseline; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.train-readiness-grid > div:first-child { border-top: 0; }
+.train-readiness-grid small { flex: 1; }
+.train-readiness-grid em { color: var(--text-2); font-style: normal; }
+.train-callout, .model-plan-loading { color: var(--text-2); }
+.train-callout b { color: var(--text); }
+.train-warning-list { display: grid; gap: 4px; padding: 8px 12px; border-radius: var(--r-1); background: var(--warn-bg); color: var(--warn-text); }
+.train-warning-list > div { display: flex; gap: 6px; }
+.train-warning-list .icon { margin-top: 2px; }
+.active-model-line { flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
+.active-model-line > span { color: var(--text-2); }
+.active-model-line.model-warn > span { color: var(--warn-text); }
+.active-model-line.model-bad > span { color: var(--bad-text); }
+.model-quality-reason { width: 100%; }
+.train-actions { flex-wrap: wrap; align-items: center; font-size: var(--fs-1); }
+.train-actions .primary { font-size: var(--fs-2); }
+
+.cloud-train { border-top: 1px solid var(--line); padding-top: 12px; }
+.cloud-train ol { padding-inline-start: 20px; margin: 8px 0; color: var(--text-2); line-height: 1.8; }
+.cloud-train code { color: var(--text); }
+.model-import { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+.model-import-title { flex-wrap: wrap; }
+.model-import .row input { min-width: 0; flex: 1; }
+.model-file-input { border-style: dashed; color: var(--text-2); }
+.model-file-input::file-selector-button { margin-inline-end: 8px; border: 0; border-radius: 4px; padding: 2px 8px; color: var(--text); background: var(--hover); font: inherit; cursor: pointer; }
+.model-path-import .row { margin-top: 8px; }
+/* 카드 안의 구역 — 상자를 또 두지 않고 선과 제목 색으로 나눈다 */
+.model-candidate, .model-prescription { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.model-ok :is(.model-candidate-head, .model-prescription-head) b { color: var(--ok-text); }
+.model-warn :is(.model-candidate-head, .model-prescription-head) b { color: var(--warn-text); }
+.model-bad :is(.model-candidate-head, .model-prescription-head) b { color: var(--bad-text); }
+.model-candidate-head span { color: var(--text-2); }
+.model-candidate-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.model-candidate-metrics b { display: block; color: var(--text); }
+.model-class-metrics { display: grid; gap: 4px; }
+.model-class-metrics > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.model-class-metrics span { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; min-width: 0; padding: 4px 8px; border-radius: 4px; background: var(--raised); }
+.model-class-metrics span b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-class-metrics span strong { font-variant-numeric: tabular-nums; }
+.model-class-metrics span em { grid-column: 1 / -1; color: var(--text-2); font-style: normal; }
+.model-class-metrics span.weak { background: var(--bad-bg); }
+.model-class-metrics span.weak strong, .model-blocked { color: var(--bad-text); }
+.model-plan-empty { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text-2); }
+.model-plan-empty b { color: var(--text); }
+.model-prescription-head > div { display: grid; min-width: 0; }
+.model-prescription-head > span, .prescription-action-head span { flex-shrink: 0; color: var(--text-2); }
+.model-prescription > p, .prescription-action p { color: var(--text-2); }
+.model-prescription-actions { display: grid; gap: 4px; }
+.prescription-action { display: grid; gap: 4px; padding: 8px; border-radius: 4px; background: var(--raised); }
+.prescription-action.critical .prescription-action-head span { color: var(--bad-text); }
+.prescription-action.improve .prescription-action-head span { color: var(--warn-text); }
+.prescription-action-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prescription-target { justify-content: flex-start; flex-wrap: wrap; }
+.prescription-holdout { display: grid; gap: 2px; color: var(--text-2); }
+.prescription-holdout b { color: var(--text); }
+.prescription-next span { flex-shrink: 0; color: var(--text-2); }
+.prescription-next b { text-align: end; }
+.history-open { justify-self: start; margin-inline-start: -12px; }
+.model-history-row { gap: 4px 8px; padding: 6px 0; font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.model-bar { width: 56px; height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.model-bar i { display: block; height: 100%; background: var(--field); }
+.model-bar.active i { background: var(--ok); }
+.model-quality-badge { padding: 1px 6px; border-radius: 4px; }
+.model-quality-badge.model-ok { color: var(--ok-text); background: var(--ok-bg); }
+.model-quality-badge.model-warn { color: var(--warn-text); background: var(--warn-bg); }
+.model-quality-badge.model-bad { color: var(--bad-text); background: var(--bad-bg); }
+.model-use { min-height: 28px; padding: 2px 8px; font-size: inherit; }

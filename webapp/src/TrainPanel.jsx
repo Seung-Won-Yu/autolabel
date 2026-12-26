@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ModelHistory, ModelImport } from './ModelLibrary'
 import { api } from './api'
+import { Icon } from './Icon'
+import './training.css'
 import { modelImprovementPlan, modelQuality, readinessLabel } from './modelQuality'
 import { MIN_APPROVED, TRAIN_STEPS, formatDuration, metric, trainOverallProgress, trainStepIndex, trainingPhaseLabel } from './training'
 
@@ -67,8 +69,8 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
   const running = job.status === 'running'
   const [readiness, setReadiness] = useState(null)
   const [readinessError, setReadinessError] = useState(false)
-  // 라벨 0장부터 전체 학습센터를 펼치면 이미지 목록이 화면 아래로 밀린다.
-  // 요약은 항상 보이되, 실제 학습 가능 시점이나 주의가 필요한 작업에서 연다.
+  // 펼치면 이미지 목록이 밀린다. 학습이 돌거나 결과가 나왔을 때만 스스로 연다.
+  // 승인 4장째에 저절로 열리면 한창 검수하던 목록이 두 줄로 줄어든다.
   const [open, setOpen] = useState(false)
 
   useEffect(() => setOpen(false), [pid])
@@ -83,11 +85,8 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
   }, [pid, approved, job.status])
 
   useEffect(() => {
-    if (running || job.status === 'failed' || job.status === 'completed'
-      || (!active_model && readiness?.ready_manual)) {
-      setOpen(true)
-    }
-  }, [running, job.status, active_model, readiness?.ready_manual])
+    if (running || job.status === 'failed' || job.status === 'completed') setOpen(true)
+  }, [running, job.status])
 
   const ready = readiness || {
     approved, min_manual: 4, min_auto: MIN_APPROVED, next_auto_at: MIN_APPROVED,
@@ -119,9 +118,8 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
     <details className={`training-center card ${statusTone}`} open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="training-summary">
+        <b>학습센터</b><small>{summary}</small>
         <span className={`train-status-dot ${statusTone}`} aria-hidden="true" />
-        <span className="training-summary-copy"><b>학습센터</b><small>{summary}</small></span>
-        <span className="training-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
       </summary>
 
       <div className="training-body">
@@ -130,7 +128,7 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
             <div className="train-steps" aria-label="학습 진행 단계">
               {TRAIN_STEPS.map((label, i) => (
                 <div key={label} className={`train-step ${i < currentStep ? 'done' : ''} ${i === currentStep ? 'current' : ''}`}>
-                  <span>{i < currentStep ? '✓' : i + 1}</span><small>{label}</small>
+                  <span>{i < currentStep ? <Icon name="check" size={12} /> : i + 1}</span><small>{label}</small>
                 </div>
               ))}
             </div>
@@ -187,7 +185,7 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
             </div>
             {(ready.warnings || []).length > 0 && (
               <div className="train-warning-list" role="status">
-                {(ready.warnings || []).map((warning) => <div key={warning}>⚠ {warning}</div>)}
+                {(ready.warnings || []).map((warning) => <div key={warning}><Icon name="warn" size={14} />{warning}</div>)}
               </div>
             )}
             {!ready.ready_manual && (
@@ -219,8 +217,8 @@ export function TrainPanel({ trainInfo, onTrigger, approved = 0, pid, onMsg = ()
         <details className="cloud-train">
           <summary>Colab GPU 학습 · 결과 적용</summary>
           <ol>
-            <li><a href={api.trainingDatasetUrl(pid)}>1. 승인 학습 데이터.zip</a></li>
-            <li><a href={api.colabNotebookUrl(pid)}>2. Colab 노트북.ipynb</a> · T4에서 모두 실행</li>
+            <li><a href={api.trainingDatasetUrl(pid)}>승인 학습 데이터.zip</a></li>
+            <li><a href={api.colabNotebookUrl(pid)}>Colab 노트북.ipynb</a> · T4에서 모두 실행</li>
             <li>마지막에 받은 <code>autolabel-model.zip</code>을 아래에서 검증·적용</li>
           </ol>
           <div className="hint">노트북 설정은 위 추천 epoch와 자동으로 맞습니다. test가 부족하면 실험 모델로 표시되고 자동 적용되지 않습니다.</div>

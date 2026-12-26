@@ -4,23 +4,18 @@ import { qaSummary } from './jobs'
 // 매번 쓰는 두 가지 — 초안 만들기와 내보내기
 export function DraftTools({ project, hasImages, trainInfo, job, runDrafts }) {
   return (
-    <div className="card">
-      <div className="row">
-        <button className="primary" disabled={!hasImages || job?.status === 'running'}
+    <div className="card drafts">
+        <button disabled={!hasImages || job?.status === 'running'}
           title="전 이미지에 모델이 라벨 초안을 생성합니다 (덮어쓰지 않고 모델 라벨만 갱신)"
           onClick={runDrafts}>
-          {job?.status === 'running' ? `오토라벨 ${job.done ?? 0}/${job.total}` : '▶ 전체 오토라벨'}
+          {job?.status === 'running' ? `오토라벨 ${job.done ?? 0}/${job.total}` : '전체 오토라벨'}
         </button>
-      </div>
-      <div className="hint">내보내기 (zip — 바로 학습 가능한 구조)</div>
-      <div className="row">
-        <a href={api.exportUrl(project.id, 'coco')}>
-          <button title="images/ + annotations.json (마스크 포함)">COCO.zip</button></a>
-        <a href={api.exportUrl(project.id, 'yolo')}>
-          <button title="images/ + labels/*.txt + data.yaml — ultralytics로 바로 학습 가능">YOLO.zip</button></a>
+      <div className="row"><span className="hint">내보내기</span>
+        <a className="btn" href={api.exportUrl(project.id, 'coco')} title="images/ + annotations.json (마스크 포함)">COCO.zip</a>
+        <a className="btn" href={api.exportUrl(project.id, 'yolo')}
+          title="images/ + labels/*.txt + data.yaml — ultralytics로 바로 학습 가능">YOLO.zip</a>
         {trainInfo.active_model && (
-          <a href={api.modelUrl(project.id)}>
-            <button title="현재 활성 전용 모델 가중치 (.pt) — 다른 곳에서 바로 추론 가능">모델 .pt</button></a>
+          <a className="btn" href={api.modelUrl(project.id)} title="현재 활성 전용 모델 가중치 (.pt) — 다른 곳에서 바로 추론 가능">모델 .pt</a>
         )}
       </div>
     </div>
@@ -60,7 +55,7 @@ export function LabelChecks({ project, setProject, saveOntology, images, setImag
       </div>
       {lastQa?.recommended_thresholds && Object.values(lastQa.recommended_thresholds).some((v) => v.tau != null) && (
         <div className="row">
-          <button className="ok" title="정밀도 95% 기준으로 계산된 클래스별 임계값을 온톨로지에 반영합니다"
+          <button title="정밀도 95% 기준으로 계산된 클래스별 임계값을 온톨로지에 반영합니다"
             onClick={async () => {
               const next = project.ontology.map((c) => {
                 const t = lastQa.recommended_thresholds[c.name]
@@ -77,11 +72,11 @@ export function LabelChecks({ project, setProject, saveOntology, images, setImag
               await saveOntology(project.id, next)
               setProject({ ...project, ontology: next })
               setMsg('QA 검증 임계값 적용됨 — 다음 오토라벨과 검증 모델 자동 승인에 반영')
-            }}>✓ QA 임계값 적용</button>
+            }}>QA 임계값 적용</button>
         </div>
       )}
       <div className="row">
-        <button className="ok" title="홀드아웃 검증 모델이 예측하고 QA에서 클래스별 정밀도 95%를 확인한 초안만 승인합니다"
+        <button title="홀드아웃 검증 모델이 예측하고 QA에서 클래스별 정밀도 95%를 확인한 초안만 승인합니다"
           onClick={async () => {
             const dry = await api.autoApprove(project.id, { min_conf: 0.7, dry_run: true })
             if (!dry.approved) return setMsg(
@@ -93,7 +88,7 @@ export function LabelChecks({ project, setProject, saveOntology, images, setImag
             const r = await api.autoApprove(project.id, { min_conf: 0.7 })
             setImages(await api.listImages(project.id))
             setMsg(`${r.approved}장 검증 자동 승인 (커버리지 ${(r.coverage * 100).toFixed(0)}%) — 나머지만 직접 리뷰하세요`)
-          }}>⚡ 검증 모델 자동 승인</button>
+          }}>검증 모델 자동 승인</button>
         <button title="전수 검사 대신 통계적으로 필요한 만큼만 검사해 배치를 승인합니다"
           onClick={async () => {
             const p = await api.acceptancePlan(project.id)
@@ -104,7 +99,7 @@ export function LabelChecks({ project, setProject, saveOntology, images, setImag
             setMsg(`검수 계획: ${p.lot_size}장 중 ${p.sample_size}장만 검사 ` +
               `(불량 ${p.max_defects}개까지 허용, 검수 ${(p.saving * 100).toFixed(0)}% 절감). ` +
               `표본만 표시했습니다. 각 장을 정상/오류로 판정하세요`)
-          }}>📊 배치 검수</button>
+          }}>배치 검수</button>
         <button title="모델이 헷갈리는 이미지를 먼저 보여줍니다 (라벨 예산 최적화)"
           onClick={async () => {
             const r = await api.nextToLabel(project.id, 1)
@@ -112,7 +107,7 @@ export function LabelChecks({ project, setProject, saveOntology, images, setImag
             const top = r.recommended[0]
             const im = images.find((x) => x.id === top.image_id)
             if (im) { openImage(im); setMsg(`추천: ${top.file_name} (라벨 가치 ${top.score})`) }
-          }}>🎯 다음 라벨 추천</button>
+          }}>다음 라벨 추천</button>
       </div>
     </div>
   )

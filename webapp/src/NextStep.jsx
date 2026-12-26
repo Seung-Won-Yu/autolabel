@@ -14,11 +14,11 @@ export function NextStep({ project, images, trainInfo, job, sam3Only, onAutolabe
   if (!project.ontology.length || project.ontology.some((c) => !c.name))
     step = { n: 1, title: '클래스를 정의하세요', desc: '찾을 객체 이름 + 검출 프롬프트(영문). 예: helmet / safety helmet' }
   else if (!images.length)
-    step = { n: 2, title: '이미지를 업로드하세요', desc: '여러 장 한번에 선택 가능' }
+    step = { n: 2, title: '사진을 올리세요', desc: '여러 장을 한 번에 고를 수 있습니다.' }
   else if (job?.status === 'running')
     step = { n: 3, title: `오토라벨 중… ${job.done ?? 0}/${job.total}`, desc: '완료되면 리뷰 대기로 넘어갑니다' }
   else if (!labeled)
-    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '검수 전 이미지에 라벨 초안을 만듭니다.', action: { label: `▶ 전체 오토라벨 실행${sam3Only ? ' (SAM 3만)' : ''}`, fn: onAutolabel } }
+    step = { n: 3, title: '전체 오토라벨을 실행하세요', desc: '검수 전 이미지에 라벨 초안을 만듭니다.', action: { label: `전체 오토라벨 실행${sam3Only ? ' (SAM 3만)' : ''}`, fn: onAutolabel } }
   else if (pending)
     step = { n: 4, title: `리뷰 ${pending}장 남음`, desc: '맞으면 A(승인), 틀리면 고친 뒤 A. 필요 없으면 X(거부)' }
   else if (training)
@@ -36,12 +36,11 @@ export function NextStep({ project, images, trainInfo, job, sam3Only, onAutolabe
     step = { n: 6, title: `${quality.label} 가동 중 (mAP50 ${model.map50?.toFixed(2) ?? '—'})`, desc: '새 이미지에서 오탐과 누락을 검수하고 학습센터에서 성능 변화를 확인하세요.' }
 
   return (
-    <div className="nextstep">
-      <div className="ns-head">지금 할 일 · {step.n}단계</div>
-      <div className="ns-title">{step.title}</div>
-      <div className="ns-desc">{step.desc}</div>
+    <section className="nextstep" aria-label="지금 할 일">
+      <h2>{step.title}<small>{step.n} / 6단계</small></h2>
+      <p>{step.desc}</p>
       {job?.status === 'completed' && job.engine_plan?.both_engine_images > 0 && (
-        <div className={`engine-plan-result ${job.engine_plan.mode}`}>
+        <div className="engine-plan-result">
           <b>비교용으로 두 모델을 돌린 사진 {job.engine_plan.both_engine_images}장</b>
           <span>{job.engine_plan.seeded_before < job.engine_plan.seed_target
             ? '초안에는 한 모델의 박스만 보입니다. 승인한 사진으로 종류마다 더 맞는 모델을 고릅니다.'
@@ -49,9 +48,9 @@ export function NextStep({ project, images, trainInfo, job, sam3Only, onAutolabe
         </div>
       )}
       {step.action && (
-        <button className="primary" style={{ marginTop: 8, width: '100%' }}
+        <button className="primary wide"
           onClick={step.action.fn}>{step.action.label}</button>
       )}
-    </div>
+    </section>
   )
 }

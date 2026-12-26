@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { Icon, StatusIcon } from './Icon'
 
 // 목록 행 높이 — 창 렌더링이 스크롤 위치로 구간을 계산하므로 CSS의
 // `.ilist li` 높이와 반드시 같아야 한다 (index.css 참조).
@@ -7,7 +8,6 @@ const ROW_H = 54
 
 export function ImageList({ visible, current, onOpen, filter, setFilter, sortMode, setSortMode,
   onDelete, onBulk, sampleMode = false }) {
-  const badge = { unlabeled: '·', prelabeled: '◐', approved: '✓', rejected: '✗' }
   const pos = visible.findIndex((im) => im.id === current?.id)
 
   // 창 렌더링 — 보이는 구간만 DOM에 올린다. 예전엔 전부 올려서 310장이면
@@ -77,32 +77,32 @@ export function ImageList({ visible, current, onOpen, filter, setFilter, sortMod
     <div className="imagelist">
       {sampleMode ? (
         <div className="sample-banner"><b>검수 표본 {visible.length}장</b> · 목록 잠금</div>
-      ) : <div className="row filters">
+      ) : <div className="seg filters" role="group" aria-label="목록 거르기">
         {/* 거부도 필터에 둔다 — 예전엔 '전체'에서만 보여 되살릴 방법이 없었다 */}
         {['all', 'prelabeled', 'approved', 'unlabeled', 'rejected', 'flagged'].map((f) => (
-          <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}
+          <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}
             title={f === 'rejected' ? '거부한 이미지 — 익스포트에서 제외됩니다'
-              : f === 'flagged' ? '문맥 심판이 위반(✗)·불확실(?)로 판정한 박스가 있는 이미지' : undefined}>
+              : f === 'flagged' ? '문맥 심판이 위반·불확실로 판정한 박스가 있는 이미지' : undefined}>
             {{ all: '전체', prelabeled: '리뷰 대기', approved: '승인',
-              unlabeled: '미라벨', rejected: '거부', flagged: '심판 ✗' }[f]}
+              unlabeled: '미라벨', rejected: '거부', flagged: '심판' }[f]}
           </button>
         ))}
-        <button className={sortMode === 'conf' ? 'active' : ''}
-          onClick={() => setSortMode(sortMode === 'conf' ? 'none' : 'conf')} title="신뢰도 낮은 이미지 먼저">불확실</button>
-        <button className={sortMode === 'qa' ? 'active' : ''}
-          onClick={() => setSortMode(sortMode === 'qa' ? 'none' : 'qa')} title="모델과 라벨이 싸우는 이미지 먼저 (QA 분석 후)">의심</button>
       </div>}
       {!sampleMode && picked.size > 0 ? (
         <div className="row bulkbar">
           <b>{picked.size}장 선택</b>
-          <button className="ok" onClick={() => applyBulk('approved')}>✓ 일괄 승인</button>
-          <button className="bad" onClick={() => applyBulk('rejected')}>✗ 일괄 거부</button>
+          <button onClick={() => applyBulk('approved')}>일괄 승인</button>
+          <button onClick={() => applyBulk('rejected')}>일괄 거부</button>
           <button onClick={() => setPicked(new Set())}>해제</button>
         </div>
       ) : (
-        <div className="hint">
-          {pos >= 0 ? <b>{pos + 1} / {visible.length}</b> : `${visible.length}장`}
-          {sampleMode ? ' · ←→ 이동 · 위에서 정상/오류 판정' : ' · ←→ 이동 · Shift/⌘+클릭 다중 선택'}
+        <div className="hint" title="←→로 이동 · Shift/⌘+클릭으로 여러 장 선택">
+          <span>{pos >= 0 ? <b>{pos + 1} / {visible.length}</b> : `${visible.length}장`}{sampleMode && ' · 위에서 정상/오류 판정'}</span>
+          {!sampleMode && <select aria-label="목록 순서" title="점수 낮은 순: 모델이 자신 없어 한 사진 먼저 · 의심스러운 순: QA 분석에서 모델과 라벨이 다른 사진 먼저" value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
+            <option value="none">올린 순</option>
+            <option value="conf">점수 낮은 순</option>
+            <option value="qa">의심스러운 순</option>
+          </select>}
         </div>
       )}
       {/* 스크롤러(div) 안에 전체 높이만큼의 ul을 두고 보이는 행만 절대 위치로
@@ -128,15 +128,15 @@ export function ImageList({ visible, current, onOpen, filter, setFilter, sortMod
             <div className="meta">
               <div className="name">{im.file_name}</div>
               <small>
-                <span className={`badge ${im.status}`}>{badge[im.status] || '·'}</span>
-                {im.ann_count > 0 ? ` ${im.ann_count}개` : ' 라벨 없음'}
-                {im.min_conf != null ? ` · conf ${im.min_conf.toFixed(2)}` : ''}
+                <StatusIcon status={im.status} />
+                {im.ann_count > 0 ? `${im.ann_count}개` : '라벨 없음'}
+                {im.min_conf != null ? ` · 점수 ${im.min_conf.toFixed(2)}` : ''}
                 {im.qa_score != null ? ` · QA ${im.qa_score}` : ''}
-                {(im.vlm_flags ?? 0) > 0 ? <span className="vflag"> · 심판 ✗{im.vlm_flags}</span> : null}
+                {(im.vlm_flags ?? 0) > 0 ? <span className="vflag"> · 심판 {im.vlm_flags}건</span> : null}
               </small>
             </div>
-            {!sampleMode && <button className="x rowdel" title="이미지 삭제"
-              onClick={(e) => { e.stopPropagation(); onDelete(im) }}>×</button>}
+            {!sampleMode && <button className="x rowdel" aria-label={`${im.file_name} 삭제`} title="이미지 삭제"
+              onClick={(e) => { e.stopPropagation(); onDelete(im) }}><Icon name="x" size={14} /></button>}
           </li>
           )
         })}

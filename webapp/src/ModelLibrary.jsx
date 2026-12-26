@@ -24,7 +24,7 @@ export function ModelImport({ pid, onMsg, onChanged }) {
   }
   return (
     <div className="model-import">
-      <div className="model-import-title"><b>3. Colab 결과 가져오기</b><small>등록 후 검증 결과를 보고 적용합니다</small></div>
+      <div className="model-import-title"><b>Colab 결과 가져오기</b><small>등록 후 검증 결과를 보고 적용합니다</small></div>
       <div className="row model-file-row">
         <input className="model-file-input" aria-label="Colab 모델 번들 파일" type="file"
           accept=".zip,.pt" onChange={(e) => { setFile(e.target.files?.[0] || null); setCandidate(null) }} />
@@ -36,7 +36,7 @@ export function ModelImport({ pid, onMsg, onChanged }) {
       <details className="model-path-import">
         <summary>로컬 경로 직접 입력</summary>
         <div className="row">
-          <input aria-label="Colab 모델 번들 경로" placeholder="/Users/.../autolabel-model.zip"
+          <input aria-label="Colab 모델 번들 경로" placeholder="/Users/…/autolabel-model.zip"
             value={path} onChange={(e) => { setPath(e.target.value); setCandidate(null) }} />
           <button disabled={!path.trim() || busy}
             onClick={() => acceptCandidate(() => api.importModel(pid, { path: path.trim() }))}>
@@ -68,7 +68,7 @@ export function ModelImport({ pid, onMsg, onChanged }) {
                 await onChanged?.()
                 onMsg(`${quality.label} #${candidate.id}을 오토라벨에 적용했습니다`)
               } catch (e) { onMsg(`모델 적용 실패: ${e.message}`, true) }
-            }}>{candidate.active ? '✓ 적용됨' : '이 후보를 오토라벨에 적용'}</button>
+            }}>{candidate.active ? '적용됨' : '이 후보를 오토라벨에 적용'}</button>
           ) : <div className="model-blocked">적용 차단 · 라벨을 보강해 Colab 학습을 다시 실행하세요</div>}
         </div>
       )}
@@ -84,7 +84,7 @@ export function ModelHistory({ pid, refreshKey, onMsg, onChanged }) {
     if (open) api.listModels(pid).then(setModels).catch(() => {})
   }, [open, pid, refreshKey])
   if (!open) {
-    return <button style={{ marginTop: 6, fontSize: 12, padding: '2px 8px' }}
+    return <button className="quiet history-open"
       onClick={() => setOpen(true)}>학습 이력 보기</button>
   }
   const best = Math.max(...models.map((m) => m.test_map50 || m.map50 || 0), 0.001)
@@ -97,10 +97,8 @@ export function ModelHistory({ pid, refreshKey, onMsg, onChanged }) {
       {models.map((m) => {
         const quality = modelQuality(m)
         return <div key={m.id} className="row model-history-row">
-          <div style={{ width: 56, height: 8, background: 'var(--bg3)', borderRadius: 4 }}>
-            <div style={{ width: `${((m.test_map50 ?? m.map50 ?? 0) / best) * 100}%`,
-              height: '100%', background: m.active ? 'var(--ok)' : '#4a5560',
-              borderRadius: 4 }} />
+          <div className={`model-bar${m.active ? ' active' : ''}`}>
+            <i style={{ width: `${((m.test_map50 ?? m.map50 ?? 0) / best) * 100}%` }} />
           </div>
           <span style={{ minWidth: 40 }} title="홀드아웃 mAP50">
             {m.test_map50?.toFixed(3) ?? '—'}
@@ -111,7 +109,7 @@ export function ModelHistory({ pid, refreshKey, onMsg, onChanged }) {
           <span className="hint" style={{ margin: 0 }}>{m.train_images}장</span>
           <span className={`model-quality-badge model-${quality.tone}`}>{quality.label}</span>
           {m.active
-            ? <span className={quality.usable ? 'ok-text' : 'warn-text'}>● 사용 중</span>
+            ? <span className={quality.usable ? 'ok-text' : 'warn-text'}>사용 중</span>
             : <button className="model-use" disabled={!quality.usable}
                 title={quality.usable ? '이 후보를 오토라벨 모델로 적용합니다' : (m.meta?.quality_reason || quality.label)}
                 onClick={async () => {
@@ -137,7 +135,7 @@ export function ModelHistory({ pid, refreshKey, onMsg, onChanged }) {
           })()}
         </div>
       )}
-      <button style={{ marginTop: 4, fontSize: 12, padding: '2px 8px' }}
+      <button className="quiet"
         onClick={() => setOpen(false)}>닫기</button>
     </div>
   )

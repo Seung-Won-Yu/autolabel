@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './Icon'
 
 // 통계적 배치 검수 — 표본만 보고 배치 전체를 판정
 export function SamplingPanel({ plan, current, sampleImages, onOpen, onSubmit, onClose }) {
@@ -16,8 +17,8 @@ export function SamplingPanel({ plan, current, sampleImages, onOpen, onSubmit, o
     if (next) onOpen(next)
   }
   return (
-    <div className="card" style={{ borderColor: 'var(--accent)' }}>
-      <div className="panel-title">📊 배치 검수 진행 중</div>
+    <div className="card sampling">
+      <div className="panel-title">배치 검수 진행 중</div>
       <div className="hint">
         대기 <b>{plan.lot_size}</b>장 중 <b>{plan.sample_size}</b>장만 검사하면 됩니다
         (검수 {(plan.saving * 100).toFixed(0)}% 절감).<br />
@@ -31,8 +32,8 @@ export function SamplingPanel({ plan, current, sampleImages, onOpen, onSubmit, o
         <div className="bad-text">표본 일부를 찾을 수 없습니다. 취소 후 새 계획을 만드세요.</div>
       )}
       <div className="row">
-        <button className="ok" disabled={!current} onClick={() => mark(false)}>✓ 정상 · 다음</button>
-        <button className="bad" disabled={!current} onClick={() => mark(true)}>✗ 라벨 오류 · 다음</button>
+        <button disabled={!current} onClick={() => mark(false)}><Icon name="check" />정상 · 다음</button>
+        <button disabled={!current} onClick={() => mark(true)}><Icon name="x" />라벨 오류 · 다음</button>
       </div>
       <div className="row">
         <button className="primary" disabled={!complete || busy} onClick={async () => {

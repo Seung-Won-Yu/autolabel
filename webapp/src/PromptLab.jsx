@@ -34,7 +34,7 @@ export function PromptLab({ project, setProject, saveOntology, onMsg, hasImages 
   if (!project.ontology.length) return null
   return (
     <div className="card">
-      <button className="panel-title disclosure" aria-expanded={open} onClick={() => {
+      <button className="fold plain" aria-expanded={open} onClick={() => {
         setOpen(!open)
         if (!open && !text) {
           // 현재 프롬프트를 첫 줄에 두어 "지금보다 나은가"를 바로 볼 수 있게
@@ -43,7 +43,7 @@ export function PromptLab({ project, setProject, saveOntology, onMsg, hasImages 
             .filter((v, i, a) => v && a.indexOf(v) === i).join('\n'))
         }
       }}>
-        {open ? '▾' : '▶'} 프롬프트 실험 (어떤 표현이 잘 잡히나)
+        프롬프트 실험 (어떤 표현이 잘 잡히나)
       </button>
       {open && (
         <>
@@ -52,15 +52,15 @@ export function PromptLab({ project, setProject, saveOntology, onMsg, hasImages 
             장당 박스가 지나치게 많으면 과검출이니 주의하세요.
           </p>
           {project.ontology.length > 1 && (
-            <select value={cls} onChange={(e) => { setCls(e.target.value); setRes(null) }}>
+            <select aria-label="실험할 클래스" value={cls} onChange={(e) => { setCls(e.target.value); setRes(null) }}>
               {project.ontology.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
             </select>
           )}
           <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)}
             placeholder={'후보를 한 줄에 하나씩\nhandwritten signature\nautograph'}
-            style={{ width: '100%', marginTop: 6 }} />
+            className="wide" aria-label="비교할 프롬프트 후보" spellCheck={false} />
           <div className="row">
-            <button className="primary" disabled={busy || !hasImages} onClick={run}>
+            <button disabled={busy || !hasImages} onClick={run}>
               {busy ? '비교 중…' : '비교 실행'}
             </button>
             {!hasImages && <span className="hint">이미지를 먼저 넣어주세요</span>}
