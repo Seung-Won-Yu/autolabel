@@ -439,12 +439,12 @@ def test_prompt_lab_rejects_empty_input(client, make_image, tmp_path):
 
 def test_prompt_lab_dedupes_candidates():
     """같은 프롬프트를 두 번 돌리면 추론 시간만 쓰고 결과표에 같은 줄이 두 개 뜬다."""
-    from server.main import MAX_LAB_PROMPTS, _unique_prompts
+    from server.routes.drafts import MAX_LAB_PROMPTS, unique_prompts
 
-    assert _unique_prompts([" person ", "person", "dog", "", "person", "dog"]) \
+    assert unique_prompts([" person ", "person", "dog", "", "person", "dog"]) \
         == ["person", "dog"]
-    assert _unique_prompts([None, 3, "  ", "cat"]) == ["cat"]  # 잘못된 입력도 흘리지 않는다
-    assert len(_unique_prompts([f"p{i}" for i in range(50)])) == MAX_LAB_PROMPTS
+    assert unique_prompts([None, 3, "  ", "cat"]) == ["cat"]  # 잘못된 입력도 흘리지 않는다
+    assert len(unique_prompts([f"p{i}" for i in range(50)])) == MAX_LAB_PROMPTS
 
 
 def test_export_works_with_non_ascii_project_name(client, make_image, tmp_path):
@@ -745,7 +745,7 @@ def test_batch_autolabel_default_skips_reviewed_images(client, make_image, tmp_p
     """
     import time
 
-    from server import main as m
+    from server.routes import drafts as routes
 
     pid = _project(client, "batch-target")
     ids = {}
@@ -767,7 +767,7 @@ def test_batch_autolabel_default_skips_reviewed_images(client, make_image, tmp_p
         from server import jobs as _jobs_mod
         _jobs_mod.update("autolabel", pid_, status="completed")
 
-    monkeypatch.setattr(m, "_run_batch", fake_run)
+    monkeypatch.setattr(routes, "run_batch", fake_run)
     r = client.post(f"/api/projects/{pid}/autolabel", json={}).json()
     assert r["total"] == 2, r
     for _ in range(40):
@@ -793,7 +793,7 @@ def test_batch_autolabel_default_skips_reviewed_images(client, make_image, tmp_p
 def test_batch_autolabel_preserves_human_boxes_and_records_engine(
         client, make_image, tmp_path, monkeypatch):
     """재실행은 사람 라벨을 중복시키지 않고 실제 엔진·프로필을 기록한다."""
-    from server import main
+    from server import drafts
 
     ontology = [
         {"name": "defect", "threshold": 0.35},
@@ -809,13 +809,13 @@ def test_batch_autolabel_preserves_human_boxes_and_records_engine(
         {"class_name": "defect", "bbox": [300, 300, 20, 20], "source": "model"},
     ]})
 
-    monkeypatch.setattr(main, "_detect_auto", lambda *_args, **_kw: ([
+    monkeypatch.setattr(drafts, "detect_auto", lambda *_args, **_kw: ([
         {"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.9},
         {"class_name": "defect", "bbox": [200, 200, 20, 20], "confidence": 0.8},
         {"class_name": "defect.part", "bbox": [10, 10, 20, 20], "confidence": 0.7},
     ], "student(fake)+recall"))
 
-    main._run_batch(pid, [iid], ontology, False, "recall", 0.1)
+    drafts.run_batch(pid, [iid], ontology, False, "recall", 0.1)
     anns = client.get(f"/api/images/{iid}/annotations").json()
 
     assert len(anns) == 3, anns
@@ -843,7 +843,7 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
     이게 없으면 sam3_ran=1 AND gdino_ran=1 행이 더 안 생겨 build_profile이
     초기 표본에 갇힌다 — 틀린 라우팅을 뒤집을 데이터가 영원히 안 쌓인다.
     """
-    from server import ensemble, foundation, main
+    from server import drafts, ensemble, foundation
     from server.db import get_db
     from server.ensemble import fuse_foundation_detections
 
@@ -881,11 +881,11 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
                 "routed(sam3)" if engine == "routed" else "sam3(단독)")
         return [{"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.9}], used
 
-    monkeypatch.setattr(main, "_detect_auto", fake_detect)
+    monkeypatch.setattr(drafts, "detect_auto", fake_detect)
     # 라우팅만 검사한다. 가중치를 받지 않은 새 환경에서도 결과가 같아야 한다.
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
     batch = [iid] * (ensemble.EXPLORE_EVERY + 2)
-    main._run_batch(pid, batch, ontology, False)
+    drafts.run_batch(pid, batch, ontology, False)
 
     # seed는 끝났으므로 EXPLORE_EVERY 주기의 장만 양쪽을 돌린다.
     assert seen[0] == "ensemble"
@@ -901,7 +901,7 @@ def test_routed_batch_keeps_collecting_both_engine_samples(
 def test_sam3_only_batch_skips_other_engines_and_reports_fallback(
         client, make_image, tmp_path, monkeypatch):
     """'초안은 SAM 3만 사용'은 교차 검출도 전용 모델도 돌리지 않는다."""
-    from server import main
+    from server import drafts
 
     ontology = [{"name": "sig", "prompt": "signature"}]
     pid = _project(client, "sam3-only", ontology)
@@ -918,10 +918,10 @@ def test_sam3_only_batch_skips_other_engines_and_reports_fallback(
         used = "sam3(단독)" if len(seen) == 1 else "foundation(sam3 실패 보충)"
         return [{"class_name": "sig", "bbox": [10, 10, 20, 20], "confidence": 0.9}], used
 
-    monkeypatch.setattr(main, "_detect_auto", fake_detect)
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
-    monkeypatch.setattr(main.train, "active_model", lambda _pid: {"id": 1, "map50": 0.9})
-    main._run_batch(pid, ids, ontology, False, engine="sam3")
+    monkeypatch.setattr(drafts, "detect_auto", fake_detect)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.train, "active_model", lambda _pid: {"id": 1, "map50": 0.9})
+    drafts.run_batch(pid, ids, ontology, False, engine="sam3")
 
     assert seen == ["sam3", "sam3"]
     job = client.get(f"/api/projects/{pid}/autolabel/status").json()
@@ -931,13 +931,13 @@ def test_sam3_only_batch_skips_other_engines_and_reports_fallback(
 
 
 def test_sam3_only_is_rejected_without_weights(client, make_image, tmp_path, monkeypatch):
-    from server import main
+    from server import drafts
 
     pid = _project(client, "sam3-missing", [{"name": "sig", "prompt": "signature"}])
     with open(make_image(tmp_path / "sam3-missing", "a.jpg"), "rb") as f:
         iid = client.post(f"/api/projects/{pid}/images",
                           files=[("files", ("a.jpg", f, "image/jpeg"))]).json()["saved"][0]
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: False)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: False)
     for url in (f"/api/projects/{pid}/autolabel", f"/api/images/{iid}/autolabel"):
         r = client.post(url, json={"engine": "sam3"})
         assert r.status_code == 400 and "SAM 3" in r.json()["detail"]
@@ -1349,20 +1349,20 @@ def test_batch_verdict_partial_coverage_is_not_condemned():
     """중간 검출률을 '제로샷 약함'으로 단정하지 않는다 — 대상 없는 이미지가
     섞인 데이터셋에선 낮은 커버리지가 정답이다 (실측: 개 9장+비개 6장에서
     9/15 검출 = 만점인데 'weak' 판정으로 프롬프트 실험·수동 라벨을 권했다)."""
-    from server.main import _batch_verdict
+    from server.drafts import batch_verdict
 
-    v = _batch_verdict({"hit": 9, "found": 11}, 15)
+    v = batch_verdict({"hit": 9, "found": 11}, 15)
     assert v["verdict"] == "partial"
     assert "대상이 없다면 정상" in v["advice"]
-    assert _batch_verdict({"hit": 15, "found": 20}, 15)["verdict"] == "good"
-    assert _batch_verdict({"hit": 0, "found": 0}, 15)["verdict"] == "empty"
+    assert batch_verdict({"hit": 15, "found": 20}, 15)["verdict"] == "good"
+    assert batch_verdict({"hit": 0, "found": 0}, 15)["verdict"] == "empty"
 
 
 def test_batch_verdict_flags_class_holes_and_full_frame_boxes():
     """높은 검출률이 곧 정확도라는 오판을 막는다."""
-    from server.main import _batch_verdict
+    from server.drafts import batch_verdict
 
-    v = _batch_verdict({
+    v = batch_verdict({
         "hit": 22, "found": 55, "large_boxes": 10,
         "class_counts": {"pitted_surface": 28, "inclusion": 13,
                          "patches": 10, "scratches": 4},
@@ -1375,9 +1375,9 @@ def test_batch_verdict_flags_class_holes_and_full_frame_boxes():
 
 
 def test_batch_verdict_prioritizes_low_agreement_candidates():
-    from server.main import _batch_verdict
+    from server.drafts import batch_verdict
 
-    v = _batch_verdict({
+    v = batch_verdict({
         "hit": 10, "found": 12, "class_counts": {"defect": 12},
         "agreement_counts": {"consensus": 2, "sam3_only": 6, "gdino_only": 4},
         "engine_plan": {"mode": "sam3", "both_engine_images": 4,

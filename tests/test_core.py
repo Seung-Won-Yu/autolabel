@@ -221,20 +221,20 @@ def test_recall_profile_uses_low_candidate_threshold_and_tta(monkeypatch):
     """누락 최소화는 온톨로지 승인 기준을 바꾸지 않고 후보만 관대하게 뽑는다."""
     from PIL import Image
 
-    from server import main
+    from server import drafts
     from server import tiling
 
     captured = {}
-    monkeypatch.setattr(main.train, "active_model", lambda _pid: {"map50": 0.5})
+    monkeypatch.setattr(drafts.train, "active_model", lambda _pid: {"map50": 0.5})
     monkeypatch.setattr(tiling, "should_tile", lambda _image: False)
 
     def fake_detect(_image, _student, ontology, augment=False):
         captured.update(ontology=ontology, augment=augment)
         return []
 
-    monkeypatch.setattr(main.ml, "detect_student", fake_detect)
+    monkeypatch.setattr(drafts.ml, "detect_student", fake_detect)
     ontology = [{"name": "defect", "threshold": 0.35}]
-    _dets, engine = main._detect_auto(
+    _dets, engine = drafts.detect_auto(
         1, Image.new("RGB", (640, 640)), ontology,
         profile="recall", candidate_conf=0.10)
 
@@ -247,17 +247,17 @@ def test_recall_profile_uses_low_candidate_threshold_and_tta(monkeypatch):
 def test_cold_start_runs_sam3_and_gdino_as_ensemble(monkeypatch):
     from PIL import Image
 
-    from server import main, tiling
+    from server import drafts, tiling
 
-    monkeypatch.setattr(main.train, "active_model", lambda _pid: None)
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.train, "active_model", lambda _pid: None)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
     monkeypatch.setattr(tiling, "should_tile", lambda _image: False)
-    monkeypatch.setattr(main.ml, "detect_sam3", lambda *_args: [
+    monkeypatch.setattr(drafts.ml, "detect_sam3", lambda *_args: [
         {"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.8}])
-    monkeypatch.setattr(main.ml, "detect", lambda *_args: [
+    monkeypatch.setattr(drafts.ml, "detect", lambda *_args: [
         {"class_name": "defect", "bbox": [11, 11, 20, 20], "confidence": 0.6}])
 
-    dets, engine = main._detect_auto(
+    dets, engine = drafts.detect_auto(
         1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}])
 
     assert engine == "ensemble(sam3+gdino)"
@@ -267,16 +267,16 @@ def test_cold_start_runs_sam3_and_gdino_as_ensemble(monkeypatch):
 def test_cold_start_keeps_gdino_when_sam3_fails(monkeypatch):
     from PIL import Image
 
-    from server import main, tiling
+    from server import drafts, tiling
 
-    monkeypatch.setattr(main.train, "active_model", lambda _pid: None)
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.train, "active_model", lambda _pid: None)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
     monkeypatch.setattr(tiling, "should_tile", lambda _image: False)
-    monkeypatch.setattr(main.ml, "detect_sam3", lambda *_args: (_ for _ in ()).throw(RuntimeError("boom")))
-    monkeypatch.setattr(main.ml, "detect", lambda *_args: [
+    monkeypatch.setattr(drafts.ml, "detect_sam3", lambda *_args: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(drafts.ml, "detect", lambda *_args: [
         {"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.7}])
 
-    dets, engine = main._detect_auto(
+    dets, engine = drafts.detect_auto(
         1, Image.new("RGB", (640, 640)), [{"name": "defect", "threshold": 0.35}])
 
     assert engine == "foundation(sam3 실패)"
@@ -287,15 +287,15 @@ def test_cold_start_keeps_gdino_when_sam3_fails(monkeypatch):
 def test_settled_sam3_route_skips_gdino(monkeypatch):
     from PIL import Image
 
-    from server import main, tiling
+    from server import drafts, tiling
 
-    monkeypatch.setattr(main.ml, "sam3_available", lambda: True)
+    monkeypatch.setattr(drafts.ml, "sam3_available", lambda: True)
     monkeypatch.setattr(tiling, "should_tile", lambda _image: False)
-    monkeypatch.setattr(main.ml, "detect_sam3", lambda *_args: [
+    monkeypatch.setattr(drafts.ml, "detect_sam3", lambda *_args: [
         {"class_name": "defect", "bbox": [10, 10, 20, 20], "confidence": 0.8}])
-    monkeypatch.setattr(main.ml, "detect", lambda *_args: pytest.fail("GDINO should be skipped"))
+    monkeypatch.setattr(drafts.ml, "detect", lambda *_args: pytest.fail("GDINO should be skipped"))
 
-    dets, engine = main._detect_auto(
+    dets, engine = drafts.detect_auto(
         1, Image.new("RGB", (640, 640)), [{"name": "defect"}], engine="sam3")
     assert len(dets) == 1
     assert engine == "sam3(단독)"
@@ -724,13 +724,13 @@ def test_sam_inference_is_serialized_across_threads(monkeypatch):
 
 def test_batch_verdict_routes_by_detection_rate():
     """제로샷이 약한 건 정상이다. 문제는 그때 아무 안내가 없던 것."""
-    from server.main import _batch_verdict
+    from server.drafts import batch_verdict
 
-    assert _batch_verdict({"hit": 9, "found": 20}, 10)["verdict"] == "good"
+    assert batch_verdict({"hit": 9, "found": 20}, 10)["verdict"] == "good"
     # 중간 커버리지는 'weak' 단정이 아니라 'partial' — 대상 없는 이미지가
     # 정상인 데이터셋일 수 있다 (test_api의 회귀 테스트 참조)
-    assert _batch_verdict({"hit": 2, "found": 3}, 10)["verdict"] == "partial"
-    empty = _batch_verdict({"hit": 0, "found": 0}, 10)
+    assert batch_verdict({"hit": 2, "found": 3}, 10)["verdict"] == "partial"
+    empty = batch_verdict({"hit": 0, "found": 0}, 10)
     assert empty["verdict"] == "empty"
     assert "프롬프트" in empty["advice"]  # 다음 수를 반드시 제시해야 한다
 
@@ -738,10 +738,10 @@ def test_batch_verdict_routes_by_detection_rate():
 def test_batch_large_box_uses_xywh_not_xyxy():
     """bbox는 [x,y,w,h]다. x/y를 너비/높이에서 빼면 우측 박스를 놓친다."""
     from PIL import Image
-    from server.main import _box_area_ratio
+    from server.drafts import box_area_ratio
 
     image = Image.new("RGB", (200, 100))
-    assert _box_area_ratio([100, 10, 180, 90], image) == 0.81
+    assert box_area_ratio([100, 10, 180, 90], image) == 0.81
 
 
 def test_drop_frame_filling_removes_degenerate_boxes():

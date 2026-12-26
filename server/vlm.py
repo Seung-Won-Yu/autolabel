@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw
 
 from server import jobs
 from server.db import get_db, row_to_dict
+from server.storage import row_image_path
 
 OLLAMA_URL = os.environ.get("AUTOLABEL_OLLAMA_URL", "http://localhost:11434")
 CROP_MARGIN = 0.25   # 박스 주변 문맥이 판정 근거다 (사고 차량 = 주변 상황)
@@ -226,11 +227,6 @@ def job_status(pid: int) -> dict:
     return jobs.get("vlm", pid)
 
 
-def _image_path(im: dict):
-    from server.main import _row_image_path
-    return _row_image_path(im)
-
-
 def _run_judge(pid: int, rubric: str, image_ids: list[int], prov: str):
     sha = rubric_sha(rubric)
     counts = {"pass": 0, "fail": 0, "unsure": 0, "cached": 0, "stale": 0}
@@ -297,7 +293,7 @@ def _run_judge(pid: int, rubric: str, image_ids: list[int], prov: str):
                 continue
             anns = [row_to_dict(a) for a in conn.execute(
                 "SELECT * FROM annotations WHERE image_id=?", (iid,))]
-            path = _image_path(im)
+            path = row_image_path(im)
             pending = 0
             for a in anns:
                 prev = (a.get("meta") or {}).get("vlm")
