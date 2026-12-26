@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react'
+import { api } from './api'
+
 export const MIN_APPROVED = 8
 
 const TRAIN_PHASES = {
@@ -43,4 +46,28 @@ export function formatDuration(seconds) {
 
 export function metric(value) {
   return value == null ? '—' : Number(value).toFixed(3)
+}
+
+// 열린 프로젝트의 학습 진행과 활성 모델을 계속 갱신한다.
+export function useTraining(project) {
+  const [trainInfo, setTrainInfo] = useState({ job: { status: 'idle' }, active_model: null })
+  useEffect(() => {
+    if (!project) return
+    let cancelled = false
+    let timer
+    const poll = async () => {
+      try {
+        const next = await api.trainStatus(project.id)
+        if (cancelled) return
+        setTrainInfo(next)
+        // epoch/ETA는 실제 상태라 실행 중에는 촘촘히, 대기 중에는 조용히 갱신한다.
+        timer = setTimeout(poll, next.job?.status === 'running' ? 1000 : 5000)
+      } catch {
+        if (!cancelled) timer = setTimeout(poll, 5000)
+      }
+    }
+    poll()
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [project?.id]) // eslint-disable-line
+  return [trainInfo, setTrainInfo]
 }

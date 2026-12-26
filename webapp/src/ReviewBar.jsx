@@ -44,8 +44,9 @@ const reasons = {
   uncertain: '수락·수정 결과가 엇갈려 다시 비교',
 }
 
-export default function ReviewBar({ clock, anns, pid, mode, changeMode, available, dinoAvailable, retry,
-  transfer, proposals, accept, dismiss, autoTrain, toggleTraining, measuring, prefetch, changePrefetch, markWrong }) {
+export default function ReviewBar({ clock, anns, pid, search, autoTrain, toggleTraining, measuring }) {
+  const { mode, changeMode, available, dinoAvailable, retry, transfer, proposals, accept, dismiss,
+    prefetch, changePrefetch, markWrong } = search
   const shown = useRef(null)
   useEffect(() => {
     if (transfer?.routing && !transfer.missing) {
