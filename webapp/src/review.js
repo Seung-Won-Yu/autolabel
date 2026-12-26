@@ -1,14 +1,14 @@
 import { overlap } from './autolabel.js'
 
 export const isExample = a => ['shape', 'yoloe', 'dinov3', 'sam3_example'].includes(a.meta?.engine)
-export const searchModes = {
-  contrast: '정답·오답 비교 (실험)',
-  feedback: '검수 이력 자동 선택',
-  adaptive: '프로젝트 맞춤',
-  auto: '누적 · 자동 선택', dinov3: '누적 · DINOv3', shape: '누적 · 모양만',
-  shape_one: '최근 1장 · 모양만', single: '최근 1개 · YOLOE',
-  off: '예시 끄기',
+const basicModes = { auto: '누적 · 자동 선택', shape: '누적 · 모양만', off: '예시 끄기' }
+// 실험에서 이득이 좁거나 없었다 (experiments/README.md). 기록을 읽으려고 남긴다.
+const trialModes = {
+  adaptive: '프로젝트 맞춤', feedback: '검수 이력 자동 선택', contrast: '정답·오답 비교',
+  dinov3: '누적 · DINOv3', shape_one: '최근 1장 · 모양만', single: '최근 1개 · YOLOE',
 }
+export const searchModes = { ...basicModes, ...trialModes }
+export const modeGroups = [['기본', basicModes], ['실험 · 효과가 좁음', trialModes]]
 
 const routes = { shape: '모양만', base: '기본 검색', text: 'SAM 3 이름 검색', dino: 'DINOv3', refine: 'SAM 3 경계 보정' }
 export function routeLabel(routing) {

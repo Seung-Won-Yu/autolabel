@@ -50,7 +50,7 @@ export function TimingSetup({ value, onChange, report }) {
       <label className="row"><input type="checkbox" checked={value.prefetch}
         onChange={e => onChange({ ...value, prefetch: e.target.checked })} />다음 사진 한 장 미리 준비</label>
     </div>}
-    <p className="hint">아래 프로젝트를 열면 선택한 검색 방식으로 측정합니다. 예시 준비는 별도로 측정하세요.
+    <p className="hint">측정을 켠 뒤 프로젝트를 열면 선택한 검색 방식으로 측정합니다. 예시 준비는 별도로 측정하세요.
       이 탭에는 마지막 결과만 남습니다. 다음 측정 전에 파일로 저장하세요.</p>
     <TimingResult report={report} />
   </details>

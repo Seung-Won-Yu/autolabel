@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkImport, UploadBox, VideoUpload } from './AddImages'
 import { AnnPanel } from './AnnPanel'
-import { BatchTools } from './BatchTools'
+import { DraftTools, LabelChecks, Sam3Only } from './BatchTools'
 import Canvas from './Canvas'
 import FoundationProfile from './FoundationProfile'
 import { HelpOverlay } from './HelpOverlay'
@@ -198,9 +198,9 @@ export default function App() {
     return (
       <div className="page">
         <h2>오토라벨</h2>
-        <p className="hint">프로젝트를 선택하거나 새로 만드세요. 흐름: 클래스 정의 → 이미지 업로드 → 오토라벨 → 리뷰 → (자동) 전용 모델 학습</p>
-        <TimingSetup value={timing.plan} onChange={timing.setPlan} report={timing.report} />
+        <p className="hint">찾을 물체를 정하고 사진을 올리면 초안이 만들어집니다. 고쳐서 승인한 사진이 쌓이면 내 물체 전용 모델을 학습합니다.</p>
         <ProjectPicker projects={projects} onOpen={openProject} onDeleted={refreshProjects} />
+        <TimingSetup value={timing.plan} onChange={timing.setPlan} report={timing.report} />
       </div>
     )
   }
@@ -217,6 +217,7 @@ export default function App() {
       if (j.status !== 'running') setMsg(j.advice || '실행할 이미지가 없습니다')
     } catch (e) { setMsg(`배치 시작 실패: ${e.message}`) }
   }
+  const reloadImages = async () => setImages(await api.listImages(project.id))
   const activeQuality = trainInfo.active_model ? modelQuality(trainInfo.active_model) : null
   return (
     <div className="app">
@@ -259,8 +260,6 @@ export default function App() {
             project={project} images={images} trainInfo={trainInfo} job={job} sam3Only={sam3Only}
             onAutolabel={runDrafts}
           />
-          <FoundationProfile key={project.id} projectId={project.id} approved={approved}
-            ontologyRevision={ontologyRevision} jobStatus={job?.status} hasStudent={!!trainInfo.active_model} />
           {sampling && (
             <SamplingPanel plan={sampling} current={current} sampleImages={visible}
               onOpen={session.open} onClose={() => setSampling(null)}
@@ -284,6 +283,8 @@ export default function App() {
               }} />
           )}
 
+          {/* 사진이 없으면 학습할 것도 없다 — 지금 할 일과 설정만 보여준다 */}
+          {(images.length > 0 || trainInfo.active_model || trainInfo.job?.status === 'running') &&
           <TrainPanel trainInfo={trainInfo} approved={approved} pid={project.id} onMsg={setMsg}
             modelRefreshKey={modelRevision}
             onModelChange={async () => {
@@ -292,42 +293,48 @@ export default function App() {
             }}
             onTrigger={async () => {
               setTrainInfo({ ...trainInfo, job: await api.triggerTrain(project.id) })
-            }} />
+            }} />}
 
           {/* 설정·도구는 접힌다. 예전엔 이게 전부 펼쳐진 채 이미지 목록 위에
               쌓여 있어서 좌측 패널이 10화면 높이가 됐고, 정작 라벨링에 매번
-              쓰는 이미지 목록은 화면 밖에서 시작했다. */}
+              쓰는 이미지 목록은 화면 밖에서 시작했다. 펼쳤을 때도 매번 쓰는
+              클래스·사진·초안·내보내기만 보이고 나머지는 고급 도구에 있다. */}
           <button className="setup-toggle" aria-expanded={setupOpen} aria-controls="setup-tools"
             onClick={() => setSetupOpen(!setupOpen)}>
             <span>{setupOpen ? '▾' : '▸'} 설정 · 도구</span>
-            <small>클래스 · 업로드 · 오토라벨 · 익스포트</small>
+            <small>클래스 · 사진 · 초안 · 내보내기</small>
           </button>
           {setupOpen && (
             <div className="setup-body" id="setup-tools">
-          <OntologyEditor project={project} setProject={setProject} saveOntology={saveOntology} />
-          <UploadBox project={project} onMsg={setMsg}
-            onUploaded={async () => setImages(await api.listImages(project.id))} />
-          <VideoUpload project={project} onMsg={setMsg}
-            onDone={async () => setImages(await api.listImages(project.id))} />
-          <LinkImport project={project} onMsg={setMsg}
-            onDone={async () => setImages(await api.listImages(project.id))} />
-          <PromptLab project={project} setProject={setProject} saveOntology={saveOntology} onMsg={setMsg}
-            hasImages={images.length > 0} />
-          <VlmJudge project={project} setProject={setProject} onMsg={setMsg}
-            onDone={async () => {
-              setImages(await api.listImages(project.id))
-              // 판정 결과(meta.vlm)를 현재 이미지 패널에 반영한다
-              await session.reload()
-            }} />
-          <BatchTools project={project} setProject={setProject} saveOntology={saveOntology}
-            images={images} setImages={setImages} trainInfo={trainInfo} setMsg={setMsg}
-            job={job} runDrafts={runDrafts}
-            qaJob={qaJob} setQaJob={setQaJob} lastQa={lastQa} setLastQa={setLastQa}
-            sam3Available={sam3Available} sam3Only={sam3Only} setSam3Only={setSam3Only}
-            setSampling={setSampling} openImage={session.open} />
+              <OntologyEditor project={project} setProject={setProject} saveOntology={saveOntology} />
+              <UploadBox project={project} onMsg={setMsg} onUploaded={reloadImages} />
+              <DraftTools project={project} hasImages={images.length > 0} trainInfo={trainInfo} job={job} runDrafts={runDrafts} />
+              <details className="card advanced">
+                <summary>고급 도구 <small>폴더·영상 · 초안 조정 · 라벨 점검</small></summary>
+                <h3>사진 가져오기</h3>
+                <LinkImport project={project} onMsg={setMsg} onDone={reloadImages} />
+                <VideoUpload project={project} onMsg={setMsg} onDone={reloadImages} />
+                <h3>초안 조정</h3>
+                {sam3Available && <Sam3Only project={project} value={sam3Only} onChange={setSam3Only} />}
+                <PromptLab project={project} setProject={setProject} saveOntology={saveOntology} onMsg={setMsg}
+                  hasImages={images.length > 0} />
+                <FoundationProfile key={project.id} projectId={project.id} approved={approved}
+                  ontologyRevision={ontologyRevision} jobStatus={job?.status} hasStudent={!!trainInfo.active_model} />
+                <h3>라벨 점검</h3>
+                <LabelChecks project={project} setProject={setProject} saveOntology={saveOntology}
+                  images={images} setImages={setImages} setMsg={setMsg}
+                  qaJob={qaJob} setQaJob={setQaJob} lastQa={lastQa} setLastQa={setLastQa}
+                  setSampling={setSampling} openImage={session.open} />
+                <VlmJudge project={project} setProject={setProject} onMsg={setMsg}
+                  onDone={async () => {
+                    await reloadImages()
+                    // 판정 결과(meta.vlm)를 현재 이미지 패널에 반영한다
+                    await session.reload()
+                  }} />
+              </details>
             </div>
           )}
-          <ImageList
+          {images.length > 0 && <ImageList
             visible={visible} current={current} onOpen={session.open}
             sampleMode={!!sampling}
             filter={filter} setFilter={setFilter}
@@ -348,7 +355,7 @@ export default function App() {
               setMsg(`${r.count}장 ${status === 'approved' ? '승인' : '거부'}`
                 + (['scheduled', 'running'].includes(r.train?.status) ? ' · 전용 모델 학습 예약' : ''))
             }}
-          />
+          />}
         </aside>
 
         <main className="main">

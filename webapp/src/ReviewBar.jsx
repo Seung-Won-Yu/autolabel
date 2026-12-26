@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { changes, routeLabel, searchModes, totalChanges } from './review'
+import { changes, modeGroups, routeLabel, searchModes, totalChanges } from './review'
 import './review.css'
 
 function duration(ms) {
@@ -113,11 +113,13 @@ export default function ReviewBar({ clock, anns, pid, search, autoTrain, toggleT
         <label>프로젝트 예시
           <select value={mode} disabled={measuring} title={measuring ? '측정 중에는 검색 방식을 고정합니다' : undefined}
             onChange={e => changeMode(e.target.value)}>
-            {Object.entries(searchModes).map(([id, label]) =>
-              <option key={id} value={id}
-                disabled={(id === 'single' && !available) || (['dinov3', 'contrast'].includes(id) && !dinoAvailable)}>
-                {label}{['dinov3', 'contrast'].includes(id) && !dinoAvailable ? ' (사용 불가)' : ''}
-              </option>)}
+            {modeGroups.map(([group, modes]) => <optgroup key={group} label={group}>
+              {Object.entries(modes).map(([id, label]) =>
+                <option key={id} value={id}
+                  disabled={(id === 'single' && !available) || (['dinov3', 'contrast'].includes(id) && !dinoAvailable)}>
+                  {label}{['dinov3', 'contrast'].includes(id) && !dinoAvailable ? ' (사용 불가)' : ''}
+                </option>)}
+            </optgroup>)}
           </select>
         </label>
       </div>

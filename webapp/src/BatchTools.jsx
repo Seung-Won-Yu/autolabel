@@ -1,17 +1,48 @@
 import { api } from './api'
 import { qaSummary } from './jobs'
 
-export function BatchTools({ project, setProject, saveOntology, images, setImages, trainInfo, setMsg,
-  job, runDrafts, qaJob, setQaJob, lastQa, setLastQa, sam3Available, sam3Only, setSam3Only, setSampling, openImage }) {
+// 매번 쓰는 두 가지 — 초안 만들기와 내보내기
+export function DraftTools({ project, hasImages, trainInfo, job, runDrafts }) {
   return (
     <div className="card">
-      <div className="panel-title">일괄 작업</div>
       <div className="row">
-        <button className="primary" disabled={job?.status === 'running'}
+        <button className="primary" disabled={!hasImages || job?.status === 'running'}
           title="전 이미지에 모델이 라벨 초안을 생성합니다 (덮어쓰지 않고 모델 라벨만 갱신)"
           onClick={runDrafts}>
           {job?.status === 'running' ? `오토라벨 ${job.done ?? 0}/${job.total}` : '▶ 전체 오토라벨'}
         </button>
+      </div>
+      <div className="hint">내보내기 (zip — 바로 학습 가능한 구조)</div>
+      <div className="row">
+        <a href={api.exportUrl(project.id, 'coco')}>
+          <button title="images/ + annotations.json (마스크 포함)">COCO.zip</button></a>
+        <a href={api.exportUrl(project.id, 'yolo')}>
+          <button title="images/ + labels/*.txt + data.yaml — ultralytics로 바로 학습 가능">YOLO.zip</button></a>
+        {trainInfo.active_model && (
+          <a href={api.modelUrl(project.id)}>
+            <button title="현재 활성 전용 모델 가중치 (.pt) — 다른 곳에서 바로 추론 가능">모델 .pt</button></a>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function Sam3Only({ project, value, onChange }) {
+  return (
+    <label className="row" title="비교용 Grounding DINO와 전용 모델을 돌리지 않습니다. 이 브라우저에서 프로젝트별로 기억합니다.">
+      <input type="checkbox" checked={value} onChange={(e) => {
+        localStorage.setItem(`sam3-only:${project.id}`, String(e.target.checked))
+        onChange(e.target.checked)
+      }} />초안은 SAM 3만 사용
+    </label>
+  )
+}
+
+export function LabelChecks({ project, setProject, saveOntology, images, setImages, setMsg,
+  qaJob, setQaJob, lastQa, setLastQa, setSampling, openImage }) {
+  return (
+    <div className="card">
+      <div className="row">
         <button title="전용 모델과 저장된 라벨을 대조해 의심 라벨을 찾고, 클래스별 권장 임계값을 계산합니다 (전용 모델 필요). 이미지가 많으면 백그라운드로 실행됩니다."
           disabled={qaJob?.status === 'running'}
           onClick={async () => {
@@ -27,14 +58,6 @@ export function BatchTools({ project, setProject, saveOntology, images, setImage
           {qaJob?.status === 'running' ? `심판 중 ${qaJob.done}/${qaJob.total}` : 'QA 분석'}
         </button>
       </div>
-      {sam3Available && (
-        <label className="row" title="Grounding DINO 교차 검출과 전용 모델을 쓰지 않습니다. 이 브라우저에서 프로젝트별로 기억합니다.">
-          <input type="checkbox" checked={sam3Only} onChange={(e) => {
-            localStorage.setItem(`sam3-only:${project.id}`, String(e.target.checked))
-            setSam3Only(e.target.checked)
-          }} />초안은 SAM 3만 사용
-        </label>
-      )}
       {lastQa?.recommended_thresholds && Object.values(lastQa.recommended_thresholds).some((v) => v.tau != null) && (
         <div className="row">
           <button className="ok" title="정밀도 95% 기준으로 계산된 클래스별 임계값을 온톨로지에 반영합니다"
@@ -90,17 +113,6 @@ export function BatchTools({ project, setProject, saveOntology, images, setImage
             const im = images.find((x) => x.id === top.image_id)
             if (im) { openImage(im); setMsg(`추천: ${top.file_name} (라벨 가치 ${top.score})`) }
           }}>🎯 다음 라벨 추천</button>
-      </div>
-      <div className="hint">내보내기 (zip — 바로 학습 가능한 구조)</div>
-      <div className="row">
-        <a href={api.exportUrl(project.id, 'coco')}>
-          <button title="images/ + annotations.json (마스크 포함)">COCO.zip</button></a>
-        <a href={api.exportUrl(project.id, 'yolo')}>
-          <button title="images/ + labels/*.txt + data.yaml — ultralytics로 바로 학습 가능">YOLO.zip</button></a>
-        {trainInfo.active_model && (
-          <a href={api.modelUrl(project.id)}>
-            <button title="현재 활성 전용 모델 가중치 (.pt) — 다른 곳에서 바로 추론 가능">모델 .pt</button></a>
-        )}
       </div>
     </div>
   )

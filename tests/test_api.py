@@ -1420,7 +1420,7 @@ def test_batch_verdict_flags_class_holes_and_full_frame_boxes():
     assert v["large_boxes"] == 10
 
 
-def test_batch_verdict_prioritizes_low_agreement_candidates():
+def test_batch_verdict_reports_low_agreement_without_blaming_the_draft():
     from server.drafts import batch_verdict
 
     v = batch_verdict({
@@ -1429,12 +1429,12 @@ def test_batch_verdict_prioritizes_low_agreement_candidates():
         "engine_plan": {"mode": "sam3", "both_engine_images": 4,
                         "seeded_before": 0, "seed_target": 30, "explore_every": 10},
     }, 10, ["defect"])
-    assert v["verdict"] == "partial"
-    assert "합의가 2/12개로 낮음" in v["advice"]
+    # 비교 모델이 틀려도 합의는 낮아진다. 초안 품질 경고로 쓰지 않는다.
+    assert v["verdict"] == "good"
+    assert "의견이 많이 달랐으니" in v["advice"]
     # 왜 10장 중 4장만 두 엔진을 돌렸는지 숨기지 않고 예산으로 설명한다
     assert "10장 중 4장은 비교용으로 두 모델을 모두" in v["advice"]
     assert v["agreement_counts"]["gdino_only"] == 4
-    assert "검출률만으로" in v["advice"]
 
 
 def test_import_without_images_dir_is_400_not_500(client):

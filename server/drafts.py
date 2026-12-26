@@ -149,8 +149,10 @@ def batch_verdict(job: dict, total: int, ontology: list[str] | None = None) -> d
         dominant_name, dominant_count = max(class_counts.items(), key=lambda item: item[1])
         if dominant_count / max(sum(class_counts.values()), 1) >= 0.75:
             warnings.append(f"{dominant_name} 한 클래스에 예측이 과도하게 몰림")
+    # 합의가 낮다고 초안이 나쁜 것은 아니다. 서명 8장은 SAM3가 전부 맞혔는데
+    # GDINO가 엉뚱한 곳을 잡아 합의가 2/13이었다. 경고 대신 확인만 권한다.
     if ensemble_total >= 10 and consensus / ensemble_total < 0.25:
-        warnings.append(f"SAM3·GDINO 합의가 {consensus}/{ensemble_total}개로 낮음")
+        ensemble_advice += " 두 모델의 의견이 많이 달랐으니 처음 몇 장은 꼼꼼히 확인하세요."
 
     if rate >= 0.7 and not warnings:
         return {"verdict": "good", **diagnostics,

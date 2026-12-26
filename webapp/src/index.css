@@ -39,6 +39,7 @@ kbd {
 
 .page { max-width: 560px; margin: 60px auto; padding: 0 16px; }
 .page h2 { margin-bottom: 8px; }
+.page .hint { word-break: keep-all; }
 
 .app { display: flex; flex-direction: column; height: 100vh; }
 .header {
@@ -79,6 +80,14 @@ kbd {
   overflow-y: auto; max-height: 45vh; min-height: 80px;
   padding-right: 4px;
 }
+/* 스크롤 칸 안에서 카드가 눌려 버튼이 겹치지 않게 한다 */
+.setup-body > * { flex-shrink: 0; }
+/* 사진이 없으면 아래에 목록이 없다 — 남은 높이를 다 쓴다 */
+.setup-body:last-child { max-height: none; }
+.advanced > :not(summary) { margin-top: 8px; }
+.advanced > summary small { font-size: 11px; font-weight: 400; }
+.advanced > h3 { font-size: 12px; font-weight: 650; margin-top: 16px; }
+.advanced .fp-open { width: 100%; }
 .main { flex: 1; display: flex; flex-direction: column; padding: 8px; min-width: 0; }
 .workspace { display: flex; flex: 1; min-height: 0; gap: 8px; }
 /* 캔버스가 차지할 실제 영역 — ResizeObserver가 이걸 잰다 */
@@ -142,7 +151,7 @@ kbd {
 }
 .upload:hover, .vupload:hover { border-color: var(--accent); color: var(--text); }
 
-.plist { list-style: none; margin-top: 12px; }
+.plist { list-style: none; margin-top: 12px; padding: 0; }
 .plist li {
   padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
   margin-bottom: 6px; cursor: pointer; background: var(--bg2);

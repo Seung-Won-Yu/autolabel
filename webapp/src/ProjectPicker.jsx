@@ -17,6 +17,7 @@ export function ProjectPicker({ projects, onOpen, onDeleted }) {
           setName(''); onOpen(p)
         }}>생성</button>
       </div>
+      {!projects.length && <p className="hint">아직 프로젝트가 없습니다. 이름을 적고 생성을 누르세요.</p>}
       <ul className="plist">
         {projects.map((p) => (
           <li key={p.id} role="button" tabIndex={0} onClick={() => onOpen(p)}

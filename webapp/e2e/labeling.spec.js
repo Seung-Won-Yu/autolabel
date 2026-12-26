@@ -44,6 +44,13 @@ async function uploadImage(page, pid, name = 'a.png') {
   return (await r.json()).saved[0]
 }
 
+/** 매번 쓰지 않는 도구는 설정 · 도구 안의 고급 도구에 접혀 있다. */
+async function openAdvanced(page) {
+  const setup = page.locator('.setup-toggle')
+  if (await setup.getAttribute('aria-expanded') === 'false') await setup.click()
+  await page.locator('details.advanced > summary').click()
+}
+
 const ONE_CLASS = [{ name: 'sig', prompt: 'signature', threshold: 0.3 }]
 
 test('열려 있는 프로젝트에 이미지를 넣으면 캔버스가 자동으로 열린다', async ({ page }) => {
@@ -63,6 +70,32 @@ test('열려 있는 프로젝트에 이미지를 넣으면 캔버스가 자동�
 
   await expect(page.locator('canvas').first()).toBeVisible()
   await expect(page.getByText('좌측에서 이미지를 선택하세요')).toHaveCount(0)
+})
+
+test('빈 프로젝트는 클래스와 사진부터 보여주고 나머지 도구는 접어 둔다', async ({ page }) => {
+  // 사진 한 장 없는 프로젝트에 모델 비교·학습 카드와 도구 수십 개가 펼쳐져,
+  // 정작 처음 할 일(클래스와 사진)이 좁은 칸 안으로 밀려났었다.
+  const { id, name } = await newProject(page, 'first-steps', ONE_CLASS)
+  await page.goto('/')
+  await page.getByText(name).click()
+
+  await expect(page.locator('label.upload')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: '▶ 전체 오토라벨' })).toBeDisabled()
+  await expect(page.locator('details.advanced > summary')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('details.training-center')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '문맥 심판 실행' })).toBeHidden()
+
+  await openAdvanced(page)
+  for (const tool of ['문맥 심판 실행', 'QA 분석', '기반 모델 비교'])
+    await expect(page.getByRole('button', { name: tool })).toBeVisible()
+
+  await uploadImage(page, id)
+  await page.reload()
+  await page.getByText(name).click()
+  await expect(page.locator('details.training-center')).toBeVisible()
+  // 효과가 확인된 검색 방식만 기본으로 묶는다.
+  await expect(page.locator('.review-meter optgroup').first().locator('option'))
+    .toHaveText(['누적 · 자동 선택', '누적 · 모양만', '예시 끄기'])
 })
 
 test('이미지를 열고 넘기기만 해서는 SAM 임베딩을 계산하지 않는다', async ({ page }) => {
@@ -250,7 +283,7 @@ test('SAM 3만 사용을 켜면 일괄·개별 초안에 모두 적용되고 다
 
   await page.goto('/')
   await page.getByText(name).click()
-  await page.locator('.setup-toggle').click()
+  await openAdvanced(page)
   const option = page.getByLabel('초안은 SAM 3만 사용')
   await expect(option).not.toBeChecked()
   await page.getByRole('button', { name: '이 이미지 오토라벨' }).click()
@@ -432,7 +465,7 @@ test('배치 검수는 뽑힌 표본만 보여주고 장별 판정을 집계한�
   await page.goto('/')
   await page.getByText(name).click()
   await expect(page.locator('.ilist li')).toHaveCount(5)
-  await page.locator('.setup-toggle').click()
+  await openAdvanced(page)
   await page.getByRole('button', { name: '📊 배치 검수' }).click()
 
   await expect(page.locator('.sample-banner')).toContainText('검수 표본 2장')
@@ -823,7 +856,8 @@ test('누락 최소화 토글은 recall 프로필로 전용 모델을 호출한�
 })
 
 test('학습센터는 설정을 접어도 준비도와 예상 분할을 보여준다', async ({ page }) => {
-  const { name } = await newProject(page, 'training-ready', ONE_CLASS)
+  const { id, name } = await newProject(page, 'training-ready', ONE_CLASS)
+  await uploadImage(page, id)
   await page.route('**/api/projects/*/train/status', (route) => route.fulfill({ json: {
     job: { status: 'idle' }, active_model: null,
   } }))
@@ -949,7 +983,8 @@ test('중단된 임포트를 완료라고 말하지 않는다', async ({ page })
 
   await page.goto('/')
   await page.getByText(name).click()
-  // 빈 프로젝트는 설정·도구가 이미 펼쳐져 있다 — 연결 섹션만 연다
+  // 빈 프로젝트는 설정·도구가 이미 펼쳐져 있다 — 고급 도구의 연결 섹션만 연다
+  await openAdvanced(page)
   await page.getByText('기존 데이터셋 연결 (복사 없음)').click()
   await page.getByPlaceholder('이미지 폴더 경로 (필수)').fill('/tmp/somewhere')
   await page.getByRole('button', { name: '연결 임포트' }).click()
@@ -989,7 +1024,7 @@ test('문맥 심판은 기준 저장 전엔 잠기고 완료 요약을 알린다
 
   await page.goto('/')
   await page.getByText(name).click()
-  await page.locator('.setup-toggle').click()
+  await openAdvanced(page)
 
   const runBtn = page.getByRole('button', { name: '문맥 심판 실행' })
   await expect(runBtn).toBeDisabled() // 기준 없는 판정은 의미가 없다
