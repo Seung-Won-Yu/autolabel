@@ -1,12 +1,14 @@
 # AutoLabel 소개 페이지와 검수 예시
 
 공개 진입점은 [docs/index.html](../../docs/index.html)이다. 개발 배경과 실제 앱 화면을 먼저 보여주고, 실행 환경과 구현 판단, 검수 예시, 산업 데이터 검증 순서로 이어진다. 이 페이지 자체는 별도 서버나 모델 호출 없이 정적 파일로 동작한다.
+스타일은 첫 글자가 빨리 뜨도록 HTML 안에 둔다. 첫 화면 사진은 화면 크기에 맞는 축소본을 받고, 아래쪽 사진은 가까이 내려왔을 때 받는다.
 
 | 파일 | 용도 |
 | --- | --- |
 | [review-example.webp](../../docs/review-example.webp) | JavaScript 없이 볼 수 있는 검수 예시. 중복 후보에 × 표시 |
 | [og.png](../../docs/og.png) | 1200 × 630 링크 공유용 |
-| [workspace.png](../../docs/workspace.png) | 실제 앱의 1440 × 900 검수 화면 |
+| [workspace.png](../../docs/workspace.png) | 실제 앱의 1440 × 900 검수 화면. 크게 보기에서 연다 |
+| `docs/workspace-*.webp`, `docs/*-1080.webp` | 페이지에 보이는 축소본. [resize.sh](resize.sh)로 만든다 |
 | [model-comparison.png](../../docs/model-comparison.png) | 세 장 승인 후 실제 앱에서 연 기반 모델 비교 창. 1440 × 1100 |
 
 ## 출처와 재현
@@ -35,13 +37,15 @@
 
 ```bash
 node .design/landing-page/render.mjs
+.design/landing-page/resize.sh
 node .design/landing-page/qa.mjs
 python3 -m http.server 4174 --bind 127.0.0.1 --directory docs
 ```
 
 - 렌더러는 공유 이미지와 검수 예시 이미지를 갱신한다. 실제 앱 검수 화면을 다시 캡처하려면 자동 학습을 끈 테스트 프로젝트 ‘일상 사물 검수’에 세 장의 초안을 만들어 두고, 저장소 밖 DB를 쓰는 격리 서버에서 `CAPTURE_REVIEW=1`로 실행한다. 주소가 127.0.0.1:5274가 아니면 `APP_URL`로 지정한다. 첫 사진(강아지)의 초안은 2개, 상태는 `prelabeled`여야 한다. 스크립트가 세 장을 승인하고 비교 창까지 찍는다. 공유 이미지에 새 화면을 넣으려면 `CAPTURE_REVIEW` 없이 한 번 더 실행한다.
 - QA는 320, 390, 768, 900, 1056, 1440px에서 첫 화면과 실행 환경, 사진·모델 전환, 원본 보기, 키보드 승인, 내보내기 링크, 화면 넘침, 표와 JSON 일치 여부, PCB 조건별 집계와 JavaScript 미사용 시 예시 이미지 로딩을 확인한다. 선택한 디렉터리로 캡처를 저장하려면 `QA_DIR`을 지정한다.
-- 이 폴더의 기존 Python 도구와 DESIGN_BRIEF, REVIEW, screenshots는 이전 PCB 중심 페이지의 기록이다. 현재 페이지에는 위의 Node.js 스크립트를 사용한다.
+- `workspace.png`나 예시 사진을 바꾸면 `resize.sh`를 다시 실행한다.
+- 이 폴더의 DESIGN_BRIEF, REVIEW, screenshots는 이전 PCB 중심 페이지의 기록이다.
 
 ## 배경 생성에 사용한 프롬프트
 

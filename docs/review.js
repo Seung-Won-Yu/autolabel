@@ -64,6 +64,8 @@ function render() {
     return [name, other ? Math.min(other[1], confidence) : confidence, ...box];
   });
   const main = combined ? merged : scene[view];
+  // 아래 작은 사진과 같은 파일을 골라야 사진을 바꿀 때 다시 받지 않는다
+  photo.srcset = scene.name + '-1080.webp 1080w, ' + scene.name + '.webp 1536w';
   photo.src = scene.name + '.webp';
   photo.alt = scene.alt;
   boxes.replaceChildren();
