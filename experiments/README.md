@@ -52,6 +52,23 @@
 
 **판단:** 새 검색 방식은 더 만들지 않는다. 이 결과를 적고 1.0으로 마친다. 2027-01-09까지 재지 못하면 "측정하지 않음"으로 적는다.
 
+## 평가 스크립트
+
+[기술 노트의 수치](../TECHNICAL.md#얼마나-잘-되나)와 배포 모델 평가를 만든 코드다. 평가용 사진은 저장소에 없으므로 [받는 곳](../README.md#다른-컴퓨터에서-이어서-하기)에서 `data/`에 준비한다.
+
+| 스크립트 | 잰 것 |
+| --- | --- |
+| [prelabel](../scripts/prelabel.py) → [make_rfdetr_dataset](../scripts/make_rfdetr_dataset.py) → [eval_zeroshot_baseline](../scripts/eval_zeroshot_baseline.py) | COCO128 사람을 이름만으로 찾은 정확도 |
+| [eval_sam3_vs_gdino](../scripts/eval_sam3_vs_gdino.py) | 회로기판·서명·사람에서 SAM 3와 Grounding DINO 비교 |
+| [dogfood_pcb](../scripts/dogfood_pcb.py) · [dogfood_round2](../scripts/dogfood_round2.py) → [eval_pcb](../scripts/eval_pcb.py) | 회로기판 전용 모델. 이름으로 찾기, 30장 학습, 사진을 더한 2차 학습 비교 |
+| [eval_release_pcb](../scripts/eval_release_pcb.py) | 배포한 회로기판 모델을 공개 사진 500장에서 재평가 |
+| [eval_signature](../scripts/eval_signature.py) | 서명 전용 모델 |
+| [eval_tiling](../scripts/eval_tiling.py) | 사진을 나눠 찾는 방식을 켜고 끈 비교 |
+| [eval_transfer](../scripts/eval_transfer.py) · [eval_project_examples](../scripts/eval_project_examples.py) | 고친 박스를 다음 사진에서 다시 찾기 |
+| [qa_e2e](../scripts/qa_e2e.py) · [qa_parts_e2e](../scripts/qa_parts_e2e.py) | 실제 모델로 처음부터 끝까지 도는지 확인. 정확도 평가는 아님 |
+
+`dogfood_round2`, `eval_pcb`, `eval_signature`, `eval_tiling`은 프로젝트 번호나 사진 순서가 당시 DB에 맞춰져 있어 그대로는 다시 돌지 않는다. 계산 방법의 근거로 남겨 둔다.
+
 ## 다음 변경부터 남길 기록
 
 실험 전에 [양식](TEMPLATE.md)을 날짜와 주제별 폴더의 README로 복사하고 가설과 기준을 고정한다. 구현 커밋, 측정 결과, 채택 여부를 연결한다. 공개 자료는 익명 집계만 포함하고 로컬 원본·개인 경로·인증 정보는 제외한다.

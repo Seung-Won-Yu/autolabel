@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "autolabel-api",
-      "runtimeExecutable": "/Users/est/Documents/claude/autolabel/.venv/bin/python",
-      "runtimeArgs": ["-m", "uvicorn", "server.main:app", "--port", "8899"],
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "exec .venv/bin/python -m uvicorn server.main:app --port 8899"],
       "port": 8899
     },
     {
@@ -12,12 +12,6 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--prefix", "webapp"],
       "port": 5173
-    },
-    {
-      "name": "sam-demo",
-      "runtimeExecutable": "/Users/est/Documents/claude/autolabel/.venv/bin/python",
-      "runtimeArgs": ["scripts/embed_server.py"],
-      "port": 8765
     }
   ]
 }
