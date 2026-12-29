@@ -20,7 +20,7 @@ ontology = [{"name": n, "threshold": 0.25} for n in NAMES]
 
 # 홀드아웃 10장 — 업로드 순서와 샘플 순서가 1:1이므로 iid = 5 + index
 samples = collect_samples()[N_SEED:]
-UP = Path("/Users/est/Documents/claude/autolabel") / "data" / "uploads" / str(PID)
+UP = Path(__file__).parent.parent / "data" / "uploads" / str(PID)
 paths = [UP / f"{5 + N_SEED + i}_{img.name}" for i, (img, _) in enumerate(samples)]
 missing = [p for p in paths if not p.exists()]
 if missing:

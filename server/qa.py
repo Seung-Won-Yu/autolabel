@@ -5,15 +5,13 @@
 """
 import json
 import threading
-from pathlib import Path
 
 from PIL import Image
 
 from server import jobs, ml, train
+from server.boxes import iou, overlap
 from server.db import get_db, row_to_dict
-
-ROOT = Path(__file__).parent.parent
-
+from server.storage import row_image_path
 
 
 def job_status(pid: int) -> dict:
@@ -22,34 +20,6 @@ def job_status(pid: int) -> dict:
     if st.get("status") == "completed" and pid in _results:
         return {**st, "result": _results[pid]}
     return st
-
-
-def _iou(a, b):
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    ix1, iy1 = max(ax, bx), max(ay, by)
-    ix2, iy2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
-    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-    return inter / (aw * ah + bw * bh - inter + 1e-6)
-
-
-def _overlap(a, b):
-    """겹침 정도 — IoU와 양방향 포함률 중 최대.
-
-    IoU만 보면 큰 라벨 안에 작은 예측이 통째로 들어가도 값이 낮게 나온다
-    (예: 라벨 면적의 1/4을 차지하며 완전히 포함 → IoU 0.25). 그건 새 객체가
-    아니라 같은 객체를 좁게 잡은 것이다.
-    """
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    ix1, iy1 = max(ax, bx), max(ay, by)
-    ix2, iy2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
-    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-    if inter <= 0:
-        return 0.0
-    union = aw * ah + bw * bh - inter
-    return max(inter / (union + 1e-6),
-               inter / (aw * ah + 1e-6), inter / (bw * bh + 1e-6))
 
 
 def filter_new_objects(spurious, labels, overlap_thr=0.3):
@@ -61,7 +31,7 @@ def filter_new_objects(spurious, labels, overlap_thr=0.3):
     (실측: 서명 데이터셋에서 IoU 0.406짜리 중복 생성).
     """
     return [p for p in spurious
-            if all(_overlap(p["bbox"], l["bbox"]) < overlap_thr for l in labels)]
+            if all(overlap(p["bbox"], l["bbox"]) < overlap_thr for l in labels)]
 
 
 def _match(preds, labels, iou_thr=0.5):
@@ -73,7 +43,7 @@ def _match(preds, labels, iou_thr=0.5):
         for i, l in enumerate(labels):
             if i in used:
                 continue
-            v = _iou(p["bbox"], l["bbox"])
+            v = iou(p["bbox"], l["bbox"])
             if v >= best_iou:
                 best, best_iou = i, v
         if best is not None:
@@ -116,10 +86,7 @@ def analyze(pid: int, progress: dict | None = None) -> dict:
     for n, im in enumerate(images, 1):
         labels = [row_to_dict(a) for a in conn.execute(
             "SELECT * FROM annotations WHERE image_id=?", (im["id"],))]
-        # 연결 임포트 이미지는 원본 경로, 업로드 이미지는 복사본 경로
-        src = im["src_path"] if "src_path" in im.keys() and im["src_path"] else None
-        img_path = Path(src) if src else (
-            ROOT / "data" / "uploads" / str(pid) / f"{im['id']}_{im['file_name']}")
+        img_path = row_image_path(im)
         if not img_path.exists():
             continue
         preds = ml.detect_student(Image.open(img_path).convert("RGB"), student, loose_ontology)

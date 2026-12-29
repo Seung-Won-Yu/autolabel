@@ -7,22 +7,17 @@ const j = async (r) => {
   }
   return r.json()
 }
+const send = (method, url, body) => fetch(url, {
+  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+}).then(j)
 
 export const api = {
   listProjects: () => fetch('/api/projects').then(j),
   createProject: (name, ontology) =>
-    fetch('/api/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, ontology }),
-    }).then(j),
+    send('POST', '/api/projects', { name, ontology }),
   getProject: (id) => fetch(`/api/projects/${id}`).then(j),
   saveOntology: (id, ontology) =>
-    fetch(`/api/projects/${id}/ontology`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ontology }),
-    }).then(j),
+    send('PUT', `/api/projects/${id}/ontology`, { ontology }),
   uploadImages: (id, files) => {
     const fd = new FormData()
     for (const f of files) fd.append('files', f)
@@ -42,52 +37,26 @@ export const api = {
   getReview: (iid) => fetch(`/api/images/${iid}/review`).then(j),
   reviewSummary: (pid) => fetch(`/api/projects/${pid}/review-summary`).then(j),
   reviewComparison: (pid) => fetch(`/api/projects/${pid}/review-comparison`).then(j),
-  setAutoTrain: (pid, enabled) => fetch(`/api/projects/${pid}/auto-train`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
-  }).then(j),
+  setAutoTrain: (pid, enabled) => send('PUT', `/api/projects/${pid}/auto-train`, { enabled }),
   transfer: (iid, mode, signal, prefetch = false, recheck = false) =>
     fetch(`/api/images/${iid}/transfer?mode=${mode}${prefetch ? '&prefetch=true' : ''}${recheck ? '&recheck=true' : ''}`, { signal }).then(j),
   prepare: (pid, iid, engine, signal) => fetch(`/api/projects/${pid}/images/${iid}/prepare?engine=${engine}`,
     { method: 'POST', signal, priority: 'low' }).then(j),
   saveAnnotations: (iid, annotations, review) =>
-    fetch(`/api/images/${iid}/annotations`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ annotations, review }),
-    }).then(j),
+    send('PUT', `/api/images/${iid}/annotations`, { annotations, review }),
   setImageStatus: (iid, status, review) =>
-    fetch(`/api/images/${iid}/status`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, review }),
-    }).then(j),
+    send('PUT', `/api/images/${iid}/status`, { status, review }),
   embed: (iid) => fetch(`/api/images/${iid}/embed`).then(j),
   autolabelOne: (iid, ontology, opts = {}) =>
-    fetch(`/api/images/${iid}/autolabel`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ontology, masks: false, ...opts }),
-    }).then(j),
+    send('POST', `/api/images/${iid}/autolabel`, { ontology, masks: false, ...opts }),
   autolabelBatch: (pid, opts = {}) =>
-    fetch(`/api/projects/${pid}/autolabel`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(opts),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/autolabel`, opts),
   autolabelStatus: (pid) => fetch(`/api/projects/${pid}/autolabel/status`).then(j),
   foundationProfile: (pid) => fetch(`/api/projects/${pid}/foundation-profile`).then(j),
   saveRubric: (pid, rubric) =>
-    fetch(`/api/projects/${pid}/rubric`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rubric }),
-    }).then(j),
+    send('PUT', `/api/projects/${pid}/rubric`, { rubric }),
   vlmJudge: (pid, body = {}) =>
-    fetch(`/api/projects/${pid}/vlm-judge`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/vlm-judge`, body),
   vlmStatus: (pid) => fetch(`/api/projects/${pid}/vlm-judge/status`).then(j),
   capabilities: () => fetch('/api/capabilities').then(j),
   exportUrl: (pid, fmt) => `/api/projects/${pid}/export.zip?fmt=${fmt}`,
@@ -97,27 +66,14 @@ export const api = {
   deleteImage: (iid) => fetch(`/api/images/${iid}`, { method: 'DELETE' }).then(j),
   deleteProject: (pid) => fetch(`/api/projects/${pid}`, { method: 'DELETE' }).then(j),
   exemplar: (iid, bbox, className) =>
-    fetch(`/api/images/${iid}/exemplar`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bbox, class_name: className }),
-    }).then(j),
+    send('POST', `/api/images/${iid}/exemplar`, { bbox, class_name: className }),
   importPreview: (body) =>
-    fetch('/api/import/preview', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', '/api/import/preview', body),
   importDataset: (pid, body) =>
-    fetch(`/api/projects/${pid}/import`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/import`, body),
   importStatus: (pid) => fetch(`/api/projects/${pid}/import/status`).then(j),
   importModel: (pid, body) =>
-    fetch(`/api/projects/${pid}/models/import`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/models/import`, body),
   importModelFile: (pid, file) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -129,37 +85,17 @@ export const api = {
     fetch(`/api/projects/${pid}/qa?background=${background}`, { method: 'POST' }).then(j),
   qaStatus: (pid) => fetch(`/api/projects/${pid}/qa/status`).then(j),
   acceptancePlan: (pid, body = {}) =>
-    fetch(`/api/projects/${pid}/acceptance-plan`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/acceptance-plan`, body),
   acceptanceResult: (pid, body) =>
-    fetch(`/api/projects/${pid}/acceptance-result`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/acceptance-result`, body),
   bulkStatus: (imageIds, status) =>
-    fetch('/api/images/bulk-status', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_ids: imageIds, status }),
-    }).then(j),
+    send('POST', '/api/images/bulk-status', { image_ids: imageIds, status }),
   promptLab: (pid, body) =>
-    fetch(`/api/projects/${pid}/prompt-lab`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/prompt-lab`, body),
   autoApprove: (pid, body) =>
-    fetch(`/api/projects/${pid}/auto-approve`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+    send('POST', `/api/projects/${pid}/auto-approve`, body),
   suggestions: (iid, minConf = 0.4) =>
     fetch(`/api/images/${iid}/suggestions?min_conf=${minConf}`).then(j),
-  applySuggestions: (iid, boxes) =>
-    fetch(`/api/images/${iid}/apply-suggestions`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ boxes }),
-    }).then(j),
   nextToLabel: (pid, n = 20) =>
     fetch(`/api/projects/${pid}/next-to-label?n=${n}`).then(j),
   listModels: (pid) => fetch(`/api/projects/${pid}/models`).then(j),
@@ -171,7 +107,7 @@ export const api = {
   trainReadiness: (pid) => fetch(`/api/projects/${pid}/train/readiness`).then(j),
 }
 
-export const PALETTE = [
+const PALETTE = [
   '#2ecc71', '#3498db', '#e74c3c', '#f1c40f', '#9b59b6', '#1abc9c',
   '#e67e22', '#8fa4ba', '#fd79a8', '#b8e04a',
 ]

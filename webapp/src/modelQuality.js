@@ -1,4 +1,4 @@
-export const MODEL_QUALITY = {
+const MODEL_QUALITY = {
   verified: { label: '전문 검증 통과', tone: 'ok', usable: true },
   provisional: { label: '실험 모델', tone: 'warn', usable: true },
   failed: { label: '품질 미달', tone: 'bad', usable: false },

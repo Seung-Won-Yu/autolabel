@@ -9,6 +9,8 @@
 """
 from PIL import Image
 
+from server.boxes import iou, overlap
+
 MIN_SIDE_FOR_TILING = 1000  # 이보다 작은 이미지는 타일링 이득이 없다
 
 # 가로·세로 둘 다 이 비율 이상이면 "프레임 전체"로 보고 버린다.
@@ -33,27 +35,6 @@ def drop_frame_filling(dets: list[dict], w: int, h: int) -> list[dict]:
                     and d["bbox"][3] >= h * MAX_FRAME_COVERAGE)]
 
 
-def _iou(a, b):
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    ix1, iy1 = max(ax, bx), max(ay, by)
-    ix2, iy2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
-    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-    return inter / (aw * ah + bw * bh - inter + 1e-6)
-
-
-def _overlap(a, b):
-    """IoU와 양방향 포함률 중 최대 — 큰/작은 박스 중복도 잡는다."""
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    ix1, iy1 = max(ax, bx), max(ay, by)
-    ix2, iy2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
-    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-    if inter <= 0:
-        return 0.0
-    return max(_iou(a, b), inter / (aw * ah + 1e-6), inter / (bw * bh + 1e-6))
-
-
 def suppress_trusted_overlaps(dets: list[dict], trusted: list[dict],
                               overlap_thr: float = 0.3) -> tuple[list[dict], int]:
     """사람 라벨과 같은 클래스·같은 객체인 새 모델 초안을 억제한다.
@@ -62,7 +43,7 @@ def suppress_trusted_overlaps(dets: list[dict], trusted: list[dict],
     """
     kept = [d for d in dets if all(
         d.get("class_name") != t.get("class_name")
-        or _overlap(d["bbox"], t["bbox"]) < overlap_thr
+        or overlap(d["bbox"], t["bbox"]) < overlap_thr
         for t in trusted)]
     return kept, len(dets) - len(kept)
 
@@ -73,7 +54,7 @@ def merge_nms(dets: list[dict], iou_thr: float = 0.5) -> list[dict]:
     for d in sorted(dets, key=lambda x: -x.get("confidence", 0)):
         dup = False
         for k in out:
-            if k["class_name"] == d["class_name"] and _iou(k["bbox"], d["bbox"]) > iou_thr:
+            if k["class_name"] == d["class_name"] and iou(k["bbox"], d["bbox"]) > iou_thr:
                 dup = True
                 break
         if not dup:

@@ -267,23 +267,6 @@ def suggestions(iid: int, min_conf: float = 0.4):
     }
 
 
-@router.post("/api/images/{iid}/apply-suggestions")
-def apply_suggestions(iid: int, body: dict):
-    """제안된 박스들을 실제 라벨로 추가 (라벨 세탁 원클릭)."""
-    conn = get_db()
-    n = 0
-    for s in body["boxes"]:
-        conn.execute(
-            "INSERT INTO annotations (image_id, class_name, bbox, confidence, source, meta) "
-            "VALUES (?,?,?,?,?,?)",
-            (iid, s["class_name"], json.dumps(s["bbox"]), s.get("confidence"),
-             "model", json.dumps({"applied_from": "suggestion"})))
-        n += 1
-    conn.commit()
-    conn.close()
-    return {"ok": True, "added": n}
-
-
 @router.get("/api/projects/{pid}/next-to-label")
 def next_to_label(pid: int, n: int = 20):
     """다음에 라벨할 가치가 높은 이미지 추천.

@@ -115,17 +115,11 @@ check("심판 실행", "estimated_label_error_rate" in qa,
 check("의심 랭킹 생성", len(qa.get("top_suspects", [])) > 0)
 check("임계값 추천", "recommended_thresholds" in qa)
 
-# 7. 누락 제안 → 반영
-print("\n[7] 누락 제안 → 원클릭 반영")
+# 7. 누락 제안
+print("\n[7] 누락 제안")
 target = qa["top_suspects"][0]["image_id"] if qa.get("top_suspects") else rest[0]["id"]
 sug = requests.get(f"{API}/images/{target}/suggestions").json()
 check("제안 조회", "missing_labels" in sug, f"{len(sug.get('missing_labels', []))}건")
-if sug.get("missing_labels"):
-    before = len(requests.get(f"{API}/images/{target}/annotations").json())
-    requests.post(f"{API}/images/{target}/apply-suggestions",
-                  json={"boxes": sug["missing_labels"]})
-    after = len(requests.get(f"{API}/images/{target}/annotations").json())
-    check("제안 반영", after > before, f"{before}→{after}개")
 
 # 8. 자동 승인 + 통계 검수
 print("\n[8] 자동 승인 · 통계 검수")

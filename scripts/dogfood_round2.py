@@ -16,7 +16,6 @@ from dogfood_pcb import CLASSES, PCB, parse_gt  # noqa: E402
 
 API = "http://127.0.0.1:8899/api"
 PID = 2
-N_NEW = 30
 
 
 def collect_many(n_total):

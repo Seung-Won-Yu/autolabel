@@ -1,6 +1,4 @@
 """signature 프로젝트 평가: 전용 모델 오토라벨 vs GT — 미접촉 43장 mAP50."""
-import json
-
 import numpy as np
 import requests
 import supervision as sv

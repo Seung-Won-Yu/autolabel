@@ -1,6 +1,6 @@
 """모델 서비스: SAM 인코더(임베딩) + Grounding DINO(텍스트→박스) + SAM(박스→마스크).
 
-Phase 0에서 검증된 코드 이식. 모델은 최초 사용 시 lazy 로드 (기동 속도 확보).
+모델은 최초 사용 시 lazy 로드 (기동 속도 확보).
 """
 import base64
 import hashlib
@@ -15,6 +15,9 @@ from contextvars import ContextVar
 import numpy as np
 import torch
 from PIL import Image
+
+from server.boxes import iou
+from server.tiling import drop_frame_filling
 
 _loads = ContextVar("example_model_loads", default=None)
 
@@ -44,7 +47,6 @@ DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
 SAM_CKPT = "models/sam_vit_l_0b3195.pth"
 YOLOE_CKPT = "models/yoloe-26n-seg.pt"
 DINO_MODEL = "IDEA-Research/grounding-dino-base"
-from server.tiling import drop_frame_filling  # noqa: E402
 
 _lock = threading.Lock()
 # SAM predictor는 전역 하나를 여러 스레드가 쓴다 (배치 스레드 + FastAPI 스레드풀).
@@ -326,13 +328,6 @@ def exemplar_detect(image_np: np.ndarray, bbox: list[float],
             })
 
     # NMS (IoU 0.5)
-    def iou(a, b):
-        ax1, ay1, aw, ah = a; bx1, by1, bw, bh = b
-        ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-        ix2, iy2 = min(ax1 + aw, bx1 + bw), min(ay1 + ah, by1 + bh)
-        inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-        return inter / (aw * ah + bw * bh - inter + 1e-6)
-
     candidates.sort(key=lambda d: -d["confidence"])
     kept = []
     for c in candidates:

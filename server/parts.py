@@ -9,7 +9,6 @@
 
 온톨로지 표기: 클래스 이름에 "부모.자식" (예: "person.head")을 쓰면 part로 취급한다.
 """
-import json
 
 import numpy as np
 import torch

@@ -1,10 +1,10 @@
-"""SAM ViT-B 마스크 디코더를 ONNX로 익스포트 — 브라우저(onnxruntime-web) 실행용."""
+"""SAM ViT-L 마스크 디코더를 ONNX로 익스포트 — 브라우저(onnxruntime-web) 실행용."""
 import torch
 from segment_anything import sam_model_registry
 from segment_anything.utils.onnx import SamOnnxModel
 
 CKPT = "models/sam_vit_l_0b3195.pth"
-OUT = "web/sam_decoder.onnx"
+OUT = "webapp/public/sam_decoder.onnx"
 
 sam = sam_model_registry["vit_l"](checkpoint=CKPT)
 model = SamOnnxModel(sam, return_single_mask=True)

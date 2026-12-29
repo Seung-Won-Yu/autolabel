@@ -2,7 +2,6 @@
 
 여기 있는 케이스들은 전부 실제로 한 번씩 깨졌던 것들이다.
 """
-import json
 import os
 
 import pytest

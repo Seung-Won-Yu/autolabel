@@ -1,5 +1,4 @@
-// SAM 브라우저 디코더 — Phase 0에서 검증된 패턴 이식.
-// 핵심 교훈 반영: 원본 크기 복원은 ONNX 그래프가 아니라 JS에서(세로 이미지 crop 버그 회피),
+// SAM 브라우저 디코더. 원본 크기 복원은 ONNX 그래프가 아니라 JS에서(세로 이미지 crop 버그 회피),
 // 이미지 전환 시 임베딩 무효화(레이스 차단).
 import { api } from './api'
 
@@ -12,12 +11,13 @@ let ortRuntime = null
 let embedState = null // { imageId, tensor, origSize, scale }
 let loadSeq = 0
 
+// CPU(wasm)로만 돌리므로 WebGPU가 든 기본 묶음(27MB) 대신 절반 크기를 받는다
 const getOrt = async () => {
-  if (!ortRuntime) ortRuntime = await import('onnxruntime-web')
+  if (!ortRuntime) ortRuntime = await import('onnxruntime-web/wasm')
   return ortRuntime
 }
 
-export async function loadDecoder() {
+async function loadDecoder() {
   if (!session) {
     const ort = await getOrt()
     session = await ort.InferenceSession.create('/sam_decoder.onnx', {
@@ -32,7 +32,7 @@ export function resetEmbed() {
   loadSeq++
 }
 
-export async function ensureEmbed(imageId) {
+async function ensureEmbed(imageId) {
   if (embedState?.imageId === imageId) return embedState
   const seq = ++loadSeq
   embedState = null
